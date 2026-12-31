@@ -1,0 +1,150 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": [
+    {
+      "id": 2,
+      "name": "出行导航",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 4,
+      "name": "美食外卖",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 19,
+      "name": "便捷购物",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 27,
+      "name": "酒店度假",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 30,
+      "name": "旅游订票",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 24,
+      "name": "金融地产",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 37,
+      "name": "社交通讯",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 85,
+      "name": "实用工具",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 40,
+      "name": "影音娱乐",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 91,
+      "name": "学习教育",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 46,
+      "name": "生活健康",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    },
+    {
+      "id": 48,
+      "name": "新闻阅读",
+      "code": null,
+      "parentId": null,
+      "orderNum": null,
+      "status": null,
+      "appInfoId": null,
+      "seq": null,
+      "showSeq": null,
+      "metaServiceId": null
+    }
+  ]
+}

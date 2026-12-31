@@ -1,0 +1,26 @@
+{
+  "msg": "操作成功",
+  "code": 0,
+  "data": {
+    "createBy": null,
+    "createTime": null,
+    "updateBy": null,
+    "updateTime": null,
+    "remark": null,
+    "id": null,
+    "androidId": null,
+    "email": null,
+    "assToken": null,
+    "externContent": null,
+    "authToken": null,
+    "source": null,
+    "status": null,
+    "usageCount": null,
+    "password": null,
+    "expiryTime": null,
+    "authData": null,
+    "sdFrame": null,
+    "type": null,
+    "androidVersion": null
+  }
+}

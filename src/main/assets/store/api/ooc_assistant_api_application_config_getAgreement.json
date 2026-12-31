@@ -1,0 +1,12 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "minVersion": 30330,
+    "maxVersion": 99999,
+    "privacyPolicyUrl": "https://web.chujingapp.com/cjy_h5/#/dhprivacyPolicy?contentVersion=",
+    "privacyPolicyVersion": 4,
+    "userAgreementUrl": "https://web.chujingapp.com/cjy_h5/#/dhuserAgreement?contentVersion=",
+    "userAgreementVersion": 1
+  }
+}

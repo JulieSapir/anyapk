@@ -1,0 +1,30 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "hap_agreement": {
+      "minVersion": 10040,
+      "maxVersion": 999999,
+      "privacyPolicyUrl": "https:///web.chujingapp.com/cjy_h5/#/happrivacyPolicy?contentVersion=2",
+      "privacyPolicyVersion": 2,
+      "userAgreementUrl": "https://web.chujingapp.com/cjy_h5/#/hapuserAgreement?contentVersion=",
+      "userAgreementVersion": 1
+    },
+    "base_agreement": {
+      "minVersion": 30330,
+      "maxVersion": 99999,
+      "privacyPolicyUrl": "https://web.chujingapp.com/cjy_h5/#/dhprivacyPolicy?contentVersion=",
+      "privacyPolicyVersion": 4,
+      "userAgreementUrl": "https://web.chujingapp.com/cjy_h5/#/dhuserAgreement?contentVersion=",
+      "userAgreementVersion": 1
+    },
+    "service_tool_agreement": {
+      "privacyPolicyUrl": "https://web.chujingapp.com/cjy_h5/#/toolsPrivacyPolicy",
+      "privacyPolicyVersion": 1305,
+      "userAgreementUrl": "https://web.chujingapp.com/cjy_h5/#/toolsUserAgreement",
+      "userAgreementVersion": 2302,
+      "appList": "https://web.chujingapp.com/cjy_h5/#/toolsBaseApp",
+      "appListVersion": 7301
+    }
+  }
+}

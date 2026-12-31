@@ -1,0 +1,175 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "appPriority": true,
+    "hideAppModule": false,
+    "articlePriority": false,
+    "cdnHighPriority": true,
+    "hideArticleModule": false,
+    "enabledPkgs": {
+      "enabledPkgsAdd": null,
+      "enabledPkgsDel": null,
+      "enabledPkgsVersion": 7992
+    },
+    "appRecoveryErrorBlackPkgs": [],
+    "lakeInoutBlackdirs": [
+      "Alarms",
+      "Android",
+      "Audiobooks",
+      "Huawei",
+      "HuaweiSystem",
+      "Notifications",
+      "Podcasts",
+      "Ringtones",
+      "Sounds",
+      "Pictures/oh_pictures",
+      "oh_Docs",
+      "RingtoneLib",
+      "我的手机(鸿蒙)"
+    ],
+    "departureToolPkgList": [],
+    "fileHelper": "{\"id\":\"1006\",\"type\":\"news\",\"url\":\"https://web.chujingapp.com/cjy_h5/#/article?id=1006\"}",
+    "whatsappPrompt": { "enabledCloudSolution": false },
+    "metaServicesPageEnabled": "true",
+    "frameworkUpgradePopupConfig": "",
+    "dataClearancePopupConfig": {
+      "popupEnabled": "true",
+      "popupInterval": "48"
+    },
+    "homeFeedbackEntryEnabled": true,
+    "enableTimeZoneVerification": true,
+    "crossLakeWechatLoginAgShelfList": [
+      "com.tikbee.customer",
+      "com.m.mfood",
+      "com.meitu.wink",
+      "com.soundcorset.client.android",
+      "com.flytaxi.hktaxi",
+      "macao.taxi.passager",
+      "com.mtr.mtrmobile",
+      "ctrip.english",
+      "com.agoda.mobile.consumer",
+      "com.booking",
+      "com.airbnb.android"
+    ],
+    "cloudPhoneAppWhite": [
+      "uk.gov.HomeOffice.ho2",
+      "net.easypark.android",
+      "com.rwsentosa.UniversalSG",
+      "com.scb.phone",
+      "au.gov.homeaffairs.eta",
+      "com.TMBTOUCH.PRODUCTION",
+      "com.whatsapp",
+      "com.cwp.app",
+      "com.mcdonalds.mobileapp",
+      "net.sharewire.parkmobilev2",
+      "com.coffee.love_coffee",
+      "com.kasikorn.retail.mbanking.wap",
+      "com.mttnow.droid.transavia"
+    ],
+    "coldStartNoRemindInterval": "7",
+    "ancoFusionIgnorePackages": [
+      "com.google.android.tts",
+      "com.google.android.projection.gearhead",
+      "com.huawei.hwid",
+      "com.kt.ollehusimmanager",
+      "com.google.android.webview.dev",
+      "com.google.android.apps.work.clouddpc",
+      "com.google.android.apps.wellbeing",
+      "com.samsung.wearable.fit3plugin",
+      "com.google.android.accessibility.switchaccess"
+    ],
+    "networkCheckIgnoreList": [
+      "Europe/Kaliningrad",
+      "Europe/Moscow",
+      "Europe/Simferopol",
+      "Europe/Volgograd",
+      "Asia/Yekaterinburg",
+      "Asia/Omsk",
+      "Asia/Krasnoyarsk",
+      "Asia/Irkutsk",
+      "Asia/Yakutsk",
+      "Asia/Vladivostok",
+      "Asia/Sakhalin",
+      "Asia/Magadan",
+      "Asia/Kamchatka",
+      "Asia/Pyongyang"
+    ],
+    "kefuClientUrl": "https://newkefu.chujingapp.com/customer-chat?channel=hw_base",
+    "supportTjt": false,
+    "informationCarouselRule": "restart",
+    "appCarouselRule": "restart",
+    "faqUrl": "https://web.chujingapp.com/cjy_h5/#/help",
+    "mgList": [
+      {
+        "id": 8,
+        "name": "出境服务框架",
+        "packageName": "com.google.android.gms",
+        "apkFileSize": 114467407,
+        "versionCode": 252452092,
+        "versionName": "25.24.52 (122305-798004739)-S-zh-1223",
+        "downloadUrl": "https://prod-static.chujingapp.com/ooc_assistant/files/apks/com.google.android.gms-252452092.apk",
+        "summary": "支持应用稳定运行的关键服务组件",
+        "iconUrl": "https://prod-static.chujingapp.com/ooc_assistant/files/mg/fc6907f7-8854-45be-a40d-ab6097b591af.webp",
+        "enabled": true,
+        "isForceUpdate": false,
+        "updateInstructions": ["优化使用体验，解决部分已知问题"],
+        "popupUpdateNotice": false,
+        "screenshotList": [
+          "https://prod-static.chujingapp.com/ooc_assistant/files/mgImg/0f469b56-02cd-463b-902e-95c56da78598.webp"
+        ],
+        "contentRating": "3 岁以上",
+        "developer": null,
+        "privacyPolicy": null,
+        "permissions": null,
+        "isGrayRelease": false,
+        "releaseDevices": 300000,
+        "signerSha256": "e3bcb78a6adaa94d17146307e04fab8359b31afb2e2eee157b1a4ba505abd776"
+      },
+      {
+        "id": 7,
+        "name": "出境服务助手",
+        "packageName": "com.android.vending",
+        "apkFileSize": 3888064,
+        "versionCode": 85222592,
+        "versionName": "52.2.25-S-zh-1223",
+        "downloadUrl": "https://prod-static.chujingapp.com/ooc_assistant/files/apks/com.android.vending-85222592.apk",
+        "summary": "支持应用稳定运行的核心服务工具",
+        "iconUrl": "https://prod-static.chujingapp.com/ooc_assistant/files/mg/11f8a387-845d-41f8-ad21-d9c1f2d96242.webp",
+        "enabled": true,
+        "isForceUpdate": false,
+        "updateInstructions": ["优化了用户体验"],
+        "popupUpdateNotice": false,
+        "screenshotList": [
+          "https://prod-static.chujingapp.com/ooc_assistant/files/mgImg/cef523d9-db85-4c7c-bda2-525ac2619a5b.webp"
+        ],
+        "contentRating": "3 岁以上",
+        "developer": null,
+        "privacyPolicy": null,
+        "permissions": null,
+        "isGrayRelease": false,
+        "releaseDevices": 300000,
+        "signerSha256": "634dd6e19b65e5e0d8772cfdf14303cc0c9f4c8d77e0ad208713cc6baa6904ec"
+      }
+    ],
+    "popupTitlePromptWords": {
+      "popupTitle": "发现出境服务组件新版本",
+      "promptWords": "请及时更新以免影响应用正常使用"
+    },
+    "webWhiteList": [
+      "ctrip.com",
+      "chujingapp.com",
+      "whatsapp.com",
+      "wenjuan.com",
+      "discoverhongkong.cn"
+    ],
+    "webJsWhiteList": [
+      "chujingapp.com",
+      "ctrip.com",
+      "discoverhongkong.cn",
+      "wenjuan.com"
+    ],
+    "newsWhiteList": ["chujingapp.com"],
+    "microphonePopupSwitch": false
+  }
+}
