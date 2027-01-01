@@ -16,12 +16,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = anyapkApplicationId
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        val appVersion = rootProject.file("../pubspec.yaml").readLines()
+            .first { it.startsWith("version:") }.substringAfter(':').trim()
+        buildConfigField("String", "APP_VERSION", "\"$appVersion\"")
+        buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
         ndk {
             abiFilters.clear()
             abiFilters.add("arm64-v8a")

@@ -1,10 +1,12 @@
 package local.anyapk;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.VpnService;
+import android.widget.Toast;
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodChannel;
@@ -17,11 +19,13 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Scanner;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends FlutterActivity {
     private static final String CHANNEL = "local.anyapk/apk";
+    private static final String REPOSITORY_URL = "https://github.com/JulieSapir/anyapk";
     private static final int REQUEST_APK = 1;
     private static final int REQUEST_VPN = 2;
 
@@ -38,6 +42,28 @@ public final class MainActivity extends FlutterActivity {
         channel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), CHANNEL);
         channel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
+                case "appInfo":
+                    Map<String, Object> info = new HashMap<>();
+                    info.put("version", BuildConfig.APP_VERSION + " (" + BuildConfig.VERSION_CODE + ")");
+                    info.put("buildTime", BuildConfig.BUILD_TIME);
+                    info.put("repository", REPOSITORY_URL);
+                    result.success(info);
+                    break;
+                case "openRepository":
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY_URL)));
+                    } catch (ActivityNotFoundException e) {
+                        Toast.makeText(this, "未找到可打开链接的应用", Toast.LENGTH_SHORT).show();
+                    }
+                    result.success(null);
+                    break;
+                case "hevLicense":
+                    try (Scanner license = new Scanner(getAssets().open("LICENSE-hev"), "UTF-8")) {
+                        result.success(license.useDelimiter("\\A").next());
+                    } catch (IOException e) {
+                        result.error("license", "无法读取 hev-socks5-tunnel 许可", null);
+                    }
+                    break;
                 case "selected":
                     readSelected(result);
                     break;
