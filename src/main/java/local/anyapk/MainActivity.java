@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -11,6 +12,7 @@ import android.net.Uri;
 import android.net.VpnService;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -37,6 +39,7 @@ public final class MainActivity extends Activity {
     private ImageView appIcon;
     private Button choose;
     private Button toggle;
+    private Button install;
     private boolean picking;
     private boolean importing;
 
@@ -103,6 +106,15 @@ public final class MainActivity extends Activity {
         toggleParams.topMargin = dp(8);
         layout.addView(toggle, toggleParams);
 
+        install = new Button(this);
+        install.setText("开始安装");
+        install.setTextSize(17);
+        install.setOnClickListener(v -> startInstall());
+        LinearLayout.LayoutParams installParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        installParams.topMargin = dp(8);
+        layout.addView(install, installParams);
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(0xfff7f9fc);
@@ -115,6 +127,15 @@ public final class MainActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private boolean hasVending() {
+        try {
+            getPackageManager().getPackageInfo("com.android.vending", 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
     }
 
     private void pickApk() {
@@ -168,7 +189,25 @@ public final class MainActivity extends Activity {
             if (consent != null) startActivityForResult(consent, REQUEST_VPN);
             else startForegroundService(new Intent(this, TunnelService.class));
         } catch (RuntimeException e) {
-            toastLong("无法启动 VPN，请检查系统 VPN 设置和授权");
+            toastLong("无法接管出境易，请检查系统设置");
+        }
+    }
+
+    private void startInstall() {
+        if (!TunnelService.active || !hasSelection()) {
+            toastShort("请先选择 APK 并接管出境易");
+            return;
+        }
+        AppMeta meta = AppMeta.load(getFilesDir());
+        if (meta == null) return;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("market://details?id=" + meta.packageName));
+            intent.setClassName("com.android.vending",
+                    "org.microg.vending.MarketIntentRedirect");
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            toastLong("无法打开出境易，可能原因是没安装");
         }
     }
 
@@ -176,7 +215,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (request == REQUEST_VPN) {
             if (result == RESULT_OK) connect(true);
-            else toastShort("未获得 VPN 授权");
+            else toastShort("未获得网络授权");
             return;
         }
         if (request == REQUEST_APK) {
@@ -279,11 +318,13 @@ public final class MainActivity extends Activity {
         choose.setText(picking ? "正在打开文件选择器…" : importing ? "正在导入 APK…" : "选择 APK");
         choose.setEnabled(!active && !busy);
         toggle.setEnabled(!busy);
-        state.setText(TunnelService.stopping ? "正在断开 VPN" : active ? "正在接管出境易" : "VPN 未开启");
+        state.setText(TunnelService.stopping ? "正在关闭接管" : active ? "正在接管出境易" : "未接管出境易");
         state.setTextColor(active ? 0xff1f7a4d : 0xff526482);
-        toggle.setText(TunnelService.stopping ? "正在断开" : active ? "断开" : "连接");
+        toggle.setText(TunnelService.stopping ? "正在关闭接管" : active ? "关闭接管" : "接管");
         toggle.setBackgroundTintList(ColorStateList.valueOf(
                 active ? 0xff35465e : 0xff2364e2));
+        install.setVisibility(hasVending() ? View.VISIBLE : View.GONE);
+        install.setEnabled(active && !busy && hasSelection());
     }
 
     private void showSelected() {

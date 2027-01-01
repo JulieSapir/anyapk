@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <queries>
+        <package android:name="com.android.vending" />
+    </queries>
     <application android:label="AnyAPK" android:icon="@drawable/vpn"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
         <activity android:name="local.anyapk.MainActivity" android:exported="true"

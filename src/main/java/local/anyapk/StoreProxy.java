@@ -62,6 +62,7 @@ final class StoreProxy {
     private final Map<String, byte[]> apiFiles = new HashMap<>();
     private final byte[] ownerAppList;
     private final byte[] appList;
+    private final byte[] detail;
     private final byte[] whiteList;
     private final String downloadUrl;
     private final String iconUrl;
@@ -131,6 +132,25 @@ final class StoreProxy {
             appData.put("recommendList", new JSONArray());
             appData.put("appList", appArray);
             this.appList = appOut.toString().getBytes(StandardCharsets.UTF_8);
+
+            JSONObject detailOut = new JSONObject();
+            JSONObject detailData = new JSONObject();
+            JSONObject detailItem = new JSONObject(ownerEntry.toString());
+            applyItem(detailItem, true, appInfoId);
+            JSONArray screenshots = new JSONArray();
+            for (int i = 1; i <= 4; i++) {
+                screenshots.put("http://gp-app.chujingapp.com/screenshots/"
+                        + meta.packageName + "-" + i + ".webp");
+            }
+            detailItem.put("screenshotUrls", screenshots.toString());
+            detailItem.put("screenshotUrlList", screenshots);
+            detailItem.put("introduce", "<p>由 AnyAPK 提供</p>");
+            detailOut.put("code", 0);
+            detailOut.put("msg", "");
+            detailData.put("appInfo", detailItem);
+            detailData.put("oaInformationInfo", new JSONArray());
+            detailOut.put("data", detailData);
+            this.detail = detailOut.toString().getBytes(StandardCharsets.UTF_8);
 
             byte[] rawWhite = apiFiles.get(
                     "ooc_assistant_api_application_config_info_getMgWhiteList.json");
@@ -531,7 +551,8 @@ final class StoreProxy {
             return;
         }
         if (path.startsWith("/ooc_assistant/icons/")
-                || ("gp-app.chujingapp.com".equals(host) && path.startsWith("/icons/"))) {
+                || ("gp-app.chujingapp.com".equals(host)
+                && (path.startsWith("/icons/") || path.startsWith("/screenshots/")))) {
             if (!head && !"GET".equals(method)) {
                 sendStatus(out, 405, "Method Not Allowed", "method not allowed", head);
                 return;
@@ -548,6 +569,7 @@ final class StoreProxy {
                 || path.startsWith("/ooc_assistant/system/"))) {
             byte[] body = path.equals("/ooc_assistant/api/app/ownerAppList") ? ownerAppList
                     : path.equals("/ooc_assistant/api/app/appListAndClassifyBySearchKey") ? appList
+                    : path.equals("/ooc_assistant/api/app/appContainInformationInfo") ? detail
                     : path.equals("/ooc_assistant/api/application/config/info/getMgWhiteList")
                     ? whiteList : apiBody(path);
             sendBytes(out, 200, "OK", "application/json; charset=UTF-8", body, head);
