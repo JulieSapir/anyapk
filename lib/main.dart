@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
+import 'package:get/get.dart';
 
 void main() => runApp(const AnyApk());
 
@@ -9,10 +10,12 @@ class AnyApk extends StatelessWidget {
   const AnyApk({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => GetMaterialApp(
     title: 'AnyAPK',
     debugShowCheckedModeBanner: false,
     darkTheme: ThemeData.dark(),
+    initialBinding: BindingsBuilder.put(_HomeController.new),
+    onDispose: Get.delete<_HomeController>,
     home: const _Home(),
     builder: (context, child) => MiuixSystemTheme(
       textStyles: defaultTextStyles().copy(
@@ -31,56 +34,47 @@ class AnyApk extends StatelessWidget {
   );
 }
 
-class _Home extends StatefulWidget {
-  const _Home();
-
-  @override
-  State<_Home> createState() => _HomeState();
-}
-
-class _HomeState extends State<_Home> {
+class _HomeController extends GetxController {
   static const _channel = MethodChannel('local.anyapk/apk');
-  late final _appInfo = _channel.invokeMapMethod<String, dynamic>('appInfo');
-  final _messages = MiuixSnackbarHostState();
-  Map<String, dynamic>? _apk;
-  String? _replacement;
+  late final appInfo = _channel.invokeMapMethod<String, dynamic>('appInfo');
+  final messages = MiuixSnackbarHostState();
+  final selected = Rxn<Map<String, dynamic>>();
+  final replacement = RxnString();
+  final updateUrl = RxnString();
+  final autoCheckUpdates = true.obs;
+  final settings = false.obs;
+  final busy = true.obs;
+  final active = false.obs;
+  final stopping = false.obs;
+  final vending = false.obs;
+  final showNotice = false.obs;
+  final stateReady = false.obs;
   bool _incoming = false;
-  String? _updateUrl;
-  bool _autoCheckUpdates = true;
-  bool _settings = false;
-  bool _busy = true;
-  bool _active = false;
-  bool _stopping = false;
-  bool _vending = false;
-  bool _showNotice = false;
-  bool _stateReady = false;
 
   @override
-  void initState() {
-    super.initState();
+  void onInit() {
+    super.onInit();
     _channel.setMethodCallHandler(_onNativeCall);
     _load();
   }
 
   @override
-  void dispose() {
+  void onClose() {
     _channel.setMethodCallHandler(null);
     _setApk(null);
-    _messages.dispose();
-    super.dispose();
+    messages.dispose();
+    super.onClose();
   }
 
   void _setApk(Map<String, dynamic>? apk) {
-    final icon = _apk?['icon'];
+    final icon = selected.value?['icon'];
     if (icon is Uint8List) MemoryImage(icon).evict();
-    _apk = apk;
+    selected.value = apk;
   }
 
   Future<dynamic> _onNativeCall(MethodCall call) async {
-    if (call.method == 'state' && call.arguments is Map) {
-      final state = Map<String, dynamic>.from(call.arguments as Map);
-      if (!mounted) return null;
-      setState(() => _applyState(state));
+    if (!isClosed && call.method == 'state' && call.arguments is Map) {
+      _applyState(Map<String, dynamic>.from(call.arguments as Map));
       _openIncoming();
     }
     return null;
@@ -90,20 +84,16 @@ class _HomeState extends State<_Home> {
     try {
       final apk = await _channel.invokeMapMethod<String, dynamic>('selected');
       final state = await _channel.invokeMapMethod<String, dynamic>('state');
-      if (!mounted) return;
-      setState(() {
-        _setApk(apk);
-        if (state != null) _applyState(state, initial: true);
-      });
-      if (_autoCheckUpdates) _checkUpdate();
+      if (isClosed) return;
+      _setApk(apk);
+      if (state != null) _applyState(state, initial: true);
+      if (autoCheckUpdates.value) _checkUpdate();
     } on PlatformException catch (error) {
-      if (mounted) _messages.showSnackbar(error.message ?? '操作失败，请重试');
+      if (!isClosed) messages.showSnackbar(error.message ?? '操作失败，请重试');
     } finally {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _stateReady = true;
-        });
+      if (!isClosed) {
+        busy.value = false;
+        stateReady.value = true;
         _openIncoming();
       }
     }
@@ -112,239 +102,362 @@ class _HomeState extends State<_Home> {
   Future<void> _checkUpdate() async {
     try {
       final url = await _channel.invokeMethod<String>('checkUpdate');
-      if (mounted && _autoCheckUpdates && url != null) {
-        setState(() => _updateUrl = url);
+      if (!isClosed && autoCheckUpdates.value && url != null) {
+        updateUrl.value = url;
       }
     } on PlatformException {
       return;
     }
   }
 
-  Future<void> _setAutoCheckUpdates(bool enabled) async {
-    setState(() {
-      _autoCheckUpdates = enabled;
-      if (!enabled) _updateUrl = null;
-    });
+  Future<void> setAutoCheckUpdates(bool enabled) async {
+    autoCheckUpdates.value = enabled;
+    if (!enabled) updateUrl.value = null;
     try {
       await _channel.invokeMethod<void>('setAutoCheckUpdates', enabled);
     } on PlatformException {
-      if (!mounted) return;
-      setState(() => _autoCheckUpdates = !enabled);
-      _messages.showSnackbar('保存设置失败，请重试');
+      if (isClosed) return;
+      autoCheckUpdates.value = !enabled;
+      messages.showSnackbar('保存设置失败，请重试');
     }
   }
 
+  void openUpdate() {
+    _channel.invokeMethod<void>('openUpdate', updateUrl.value);
+    updateUrl.value = null;
+  }
+
+  void openRepository() => _channel.invokeMethod<void>('openRepository');
+
   void _applyState(Map<String, dynamic> state, {bool initial = false}) {
-    final wasActive = _active;
+    final wasActive = active.value;
     _incoming = state['incoming'] == true;
-    if (initial) _autoCheckUpdates = state['autoCheckUpdates'] != false;
+    if (initial) autoCheckUpdates.value = state['autoCheckUpdates'] != false;
     if (state['selected'] == false) _setApk(null);
-    _active = state['active'] == true;
-    _stopping = state['stopping'] == true;
-    _vending = state['vending'] == true;
-    if (!initial && _stateReady && _active && !wasActive && !_vending) {
-      _showNotice = true;
+    active.value = state['active'] == true;
+    stopping.value = state['stopping'] == true;
+    vending.value = state['vending'] == true;
+    if (!initial &&
+        stateReady.value &&
+        active.value &&
+        !wasActive &&
+        !vending.value) {
+      showNotice.value = true;
     }
-    if (!_active || _vending) {
-      _showNotice = false;
-    }
+    if (!active.value || vending.value) showNotice.value = false;
   }
 
   void _openIncoming() {
-    if (!_incoming || _busy || _stopping || _replacement != null) return;
+    if (!_incoming ||
+        busy.value ||
+        stopping.value ||
+        replacement.value != null) {
+      return;
+    }
     _incoming = false;
-    _settings = false;
-    _showNotice = false;
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    _run('openPackage');
+    settings.value = false;
+    showNotice.value = false;
+    Get.until((route) => route.isFirst);
+    run('openPackage');
   }
 
-  Future<void> _run(String method, [bool? accept]) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      if (method == 'replace') _replacement = null;
-    });
+  Future<void> run(String method, [bool? accept]) async {
+    if (busy.value) return;
+    busy.value = true;
+    if (method == 'replace') replacement.value = null;
     try {
       final apk = await _channel.invokeMapMethod<String, dynamic>(
         method,
         accept,
       );
-      if (mounted && apk != null) {
-        _replacement = apk['confirm'];
-        if (_replacement == null) _setApk(apk);
+      if (!isClosed && apk != null) {
+        replacement.value = apk['confirm'];
+        if (replacement.value == null) _setApk(apk);
       }
     } on PlatformException catch (error) {
-      if (mounted) _messages.showSnackbar(error.message ?? '操作失败，请重试');
+      if (!isClosed) messages.showSnackbar(error.message ?? '操作失败，请重试');
     } finally {
-      if (mounted) {
-        setState(() => _busy = false);
+      if (!isClosed) {
+        busy.value = false;
         _openIncoming();
       }
     }
   }
 
+  Future<Map<String, List<LicenseEntry>>> loadLicenses() async {
+    final hev = await _channel.invokeMethod<String>('hevLicense');
+    final licenses = <String, List<LicenseEntry>>{
+      'hev-socks5-tunnel': [
+        LicenseEntryWithLineBreaks(['hev-socks5-tunnel'], hev!),
+      ],
+    };
+    await for (final entry in LicenseRegistry.licenses) {
+      for (final package in entry.packages) {
+        (licenses[package] ??= []).add(entry);
+      }
+    }
+    return licenses;
+  }
+}
+
+class _Home extends GetView<_HomeController> {
+  const _Home();
+
   @override
   Widget build(BuildContext context) {
-    final theme = MiuixTheme.of(context);
-    final size = MediaQuery.sizeOf(context);
-    final compact = size.height < 560;
-    final sideActions = !_settings && compact && size.width > size.height;
-    final apk = _apk;
-    final title = _settings ? '设置' : 'AnyAPK';
-    final status = _settings
-        ? ''
-        : _stopping
-        ? '正在关闭接管'
-        : _active
-        ? '正在接管出境易'
-        : '未接管出境易';
-    final page = Align(
-      alignment: _settings ? Alignment.topCenter : Alignment.center,
-      child: SingleChildScrollView(
-        key: ValueKey(_settings),
-        padding: const EdgeInsets.all(20),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: _settings
-              ? _settingsCard()
-              : _busy
-              ? MiuixInfiniteProgressIndicator(color: theme.colors.primary)
-              : apk == null
-              ? _empty(theme, compact)
-              : _details(theme, apk, compact),
-        ),
-      ),
-    );
-    return PopScope(
-      canPop: !_settings,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _settings) setState(() => _settings = false);
-      },
-      child: MiuixScaffold(
-        topBar: MediaQuery.withNoTextScaling(
-          child: compact
-              ? MiuixSmallTopAppBar(title: title, subtitle: status)
-              : MiuixTopAppBar(title: title, subtitle: status),
-        ),
-        snackbarHost: MiuixSnackbarHost(state: _messages),
-        content: (padding) => Stack(
+    final c = controller;
+    final home = _page(context, settings: false);
+    final preferences = _page(context, settings: true);
+    final messages = MiuixSnackbarHost(state: c.messages);
+    final tabs = Obx(() {
+      final settings = c.settings.value;
+      return PopScope(
+        canPop: !settings,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && settings) c.settings.value = false;
+        },
+        child: Column(
           children: [
-            Padding(
-              padding: padding,
-              child: sideActions
-                  ? Row(
-                      children: [
-                        Expanded(child: page),
-                        Expanded(
-                          child: SingleChildScrollView(child: _actions()),
-                        ),
-                      ],
-                    )
-                  : page,
-            ),
-            MiuixOverlayDialog(
-              show: !_settings && _showNotice && _replacement == null,
-              title: '接管已开启',
-              summary: '需要手动打开出境易安装',
-              onDismissRequest: () => setState(() => _showNotice = false),
-              content: Align(
-                alignment: Alignment.centerRight,
-                child: MiuixTextButton(
-                  '知道了',
-                  onPressed: () => setState(() => _showNotice = false),
-                ),
-              ),
-            ),
-            MiuixOverlayDialog(
-              show: _replacement != null,
-              title: '更换安装包？',
-              summary: '将切换到 ${_replacement ?? ''}。当前接管会关闭，需手动重新开启。',
-              onDismissRequest: () => _run('replace', false),
-              content: Row(
-                spacing: 12,
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Expanded(
-                    child: MiuixTextButton(
-                      '取消',
-                      onPressed: () => _run('replace', false),
-                    ),
+                  Offstage(
+                    offstage: settings,
+                    child: TickerMode(enabled: !settings, child: home),
                   ),
-                  Expanded(
-                    child: MiuixTextButton(
-                      '确认更换',
-                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                      onPressed: () => _run('replace', true),
-                    ),
+                  Offstage(
+                    offstage: !settings,
+                    child: TickerMode(enabled: settings, child: preferences),
                   ),
+                  messages,
                 ],
               ),
             ),
-            MiuixOverlayDialog(
-              show: _updateUrl != null && !_showNotice && _replacement == null,
-              title: '发现更新',
-              summary: '有新版本可用，是否前往更新？',
-              onDismissRequest: () => setState(() => _updateUrl = null),
-              content: Row(
-                spacing: 12,
-                children: [
-                  Expanded(
-                    child: MiuixTextButton(
-                      '稍后',
-                      onPressed: () => setState(() => _updateUrl = null),
-                    ),
-                  ),
-                  Expanded(
-                    child: MiuixTextButton(
-                      '去更新',
-                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                      onPressed: () {
-                        _channel.invokeMethod<void>('openUpdate', _updateUrl);
-                        setState(() => _updateUrl = null);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        bottomBar: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!_settings && !sideActions) _actions(),
             MiuixNavigationBar(
               children: [
                 MiuixNavigationBarItem(
                   label: '主页',
                   icon: Icon(
-                    _settings ? Icons.home_outlined : Icons.home_rounded,
+                    settings ? Icons.home_outlined : Icons.home_rounded,
                   ),
-                  selected: !_settings,
-                  onPressed: () => setState(() => _settings = false),
+                  selected: !settings,
+                  onPressed: () => c.settings.value = false,
                 ),
                 MiuixNavigationBarItem(
                   label: '设置',
                   icon: Icon(
-                    _settings
-                        ? Icons.settings_rounded
-                        : Icons.settings_outlined,
+                    settings ? Icons.settings_rounded : Icons.settings_outlined,
                   ),
-                  selected: _settings,
-                  onPressed: () => setState(() => _settings = true),
+                  selected: settings,
+                  onPressed: () => c.settings.value = true,
                 ),
               ],
             ),
+          ],
+        ),
+      );
+    });
+    return MiuixSurface(
+      child: MiuixPopupScope(
+        child: MiuixPopupHost(
+          child: Stack(children: [tabs, ..._dialogs(context)]),
+        ),
+      ),
+    );
+  }
+
+  Widget _page(BuildContext context, {required bool settings}) {
+    final c = controller;
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.height < 560;
+    final sideActions = !settings && compact && size.width > size.height;
+    final theme = MiuixTheme.of(context);
+    final body = Align(
+      alignment: settings ? Alignment.topCenter : Alignment.center,
+      child: SingleChildScrollView(
+        primary: false,
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: settings
+              ? _settingsCard()
+              : Obx(() {
+                  if (c.busy.value) {
+                    return MiuixInfiniteProgressIndicator(
+                      color: theme.colors.primary,
+                    );
+                  }
+                  final apk = c.selected.value;
+                  return apk == null
+                      ? _empty(theme, compact)
+                      : _details(theme, apk, compact);
+                }),
+        ),
+      ),
+    );
+    final actions = Obx(() => _actions(context));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MediaQuery.withNoTextScaling(
+          child: settings
+              ? _header(theme, compact, '设置')
+              : Obx(() {
+                  final status = c.stopping.value
+                      ? '正在关闭接管'
+                      : c.active.value
+                      ? '正在接管出境易'
+                      : '未接管出境易';
+                  return _header(theme, compact, 'AnyAPK', status);
+                }),
+        ),
+        Expanded(
+          child: SafeArea(
+            top: false,
+            bottom: false,
+            child: sideActions
+                ? Row(
+                    children: [
+                      Expanded(child: body),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          primary: false,
+                          child: actions,
+                        ),
+                      ),
+                    ],
+                  )
+                : body,
+          ),
+        ),
+        if (!settings && !sideActions) actions,
+      ],
+    );
+  }
+
+  Widget _header(
+    MiuixThemeData theme,
+    bool compact,
+    String title, [
+    String status = '',
+  ]) {
+    if (compact) return MiuixSmallTopAppBar(title: title, subtitle: status);
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          MiuixTopAppBarDefaults.titlePadding,
+          MiuixTopAppBarDefaults.collapsedHeight,
+          MiuixTopAppBarDefaults.titlePadding,
+          status.isEmpty
+              ? MiuixTopAppBarDefaults.largeTitleBottomPadding
+              : MiuixTopAppBarDefaults.subtitleBottomPadding,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            MiuixText(
+              title,
+              style: theme.textStyles.title1,
+              fontWeight: FontWeight.normal,
+            ),
+            if (status.isNotEmpty)
+              MiuixText(
+                status,
+                style: theme.textStyles.body2,
+                color: theme.colors.onSurfaceVariantSummary,
+              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _actions() {
-    final apk = _apk;
-    final enabled = !_busy && !_stopping;
-    final installEnabled = _active && enabled && apk != null;
+  List<Widget> _dialogs(BuildContext context) {
+    final c = controller;
+    return [
+      Obx(
+        () => MiuixOverlayDialog(
+          show:
+              c.showNotice.value &&
+              !c.settings.value &&
+              c.replacement.value == null,
+          title: '接管已开启',
+          summary: '需要手动打开出境易安装',
+          onDismissRequest: () => c.showNotice.value = false,
+          content: Align(
+            alignment: Alignment.centerRight,
+            child: MiuixTextButton(
+              '知道了',
+              onPressed: () => c.showNotice.value = false,
+            ),
+          ),
+        ),
+      ),
+      Obx(
+        () => MiuixOverlayDialog(
+          show: c.replacement.value != null,
+          title: '更换安装包？',
+          summary: '将切换到 ${c.replacement.value ?? ''}。当前接管会关闭，需手动重新开启。',
+          onDismissRequest: () => c.run('replace', false),
+          content: Row(
+            spacing: 12,
+            children: [
+              Expanded(
+                child: MiuixTextButton(
+                  '取消',
+                  onPressed: () => c.run('replace', false),
+                ),
+              ),
+              Expanded(
+                child: MiuixTextButton(
+                  '确认更换',
+                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                  onPressed: () => c.run('replace', true),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      Obx(
+        () => MiuixOverlayDialog(
+          show:
+              c.updateUrl.value != null &&
+              !c.showNotice.value &&
+              c.replacement.value == null,
+          title: '发现更新',
+          summary: '有新版本可用，是否前往更新？',
+          onDismissRequest: () => c.updateUrl.value = null,
+          content: Row(
+            spacing: 12,
+            children: [
+              Expanded(
+                child: MiuixTextButton(
+                  '稍后',
+                  onPressed: () => c.updateUrl.value = null,
+                ),
+              ),
+              Expanded(
+                child: MiuixTextButton(
+                  '去更新',
+                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                  onPressed: c.openUpdate,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _actions(BuildContext context) {
+    final c = controller;
+    final apk = c.selected.value;
+    final enabled = !c.busy.value && !c.stopping.value;
+    final installEnabled = c.active.value && enabled && apk != null;
     return SafeArea(
       top: false,
       bottom: false,
@@ -365,24 +478,24 @@ class _HomeState extends State<_Home> {
                       apk == null ? '选择安装包' : '重新选择',
                       minHeight: 52,
                       enabled: enabled,
-                      onPressed: () => _run('pick'),
+                      onPressed: () => c.run('pick'),
                     ),
                   ),
                   Expanded(
                     child: MiuixTextButton(
-                      _stopping
+                      c.stopping.value
                           ? '正在关闭接管'
-                          : _active
+                          : c.active.value
                           ? '关闭接管'
                           : '接管',
                       minHeight: 52,
                       enabled: enabled,
-                      onPressed: () => _run('toggle'),
+                      onPressed: () => c.run('toggle'),
                     ),
                   ),
                 ],
               ),
-              if (_vending)
+              if (c.vending.value)
                 SizedBox(
                   width: double.infinity,
                   child: MiuixTextButton(
@@ -390,7 +503,7 @@ class _HomeState extends State<_Home> {
                     minHeight: 52,
                     enabled: installEnabled,
                     colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    onPressed: () => _run('install'),
+                    onPressed: () => c.run('install'),
                   ),
                 ),
             ],
@@ -403,12 +516,15 @@ class _HomeState extends State<_Home> {
   Widget _settingsCard() => MiuixCard(
     child: Column(
       children: [
-        MiuixSwitchPreference(
-          title: '自动检查更新',
-          startAction: const Icon(Icons.update_rounded),
-          value: _autoCheckUpdates,
-          enabled: _stateReady,
-          onChanged: _setAutoCheckUpdates,
+        Obx(
+          () => MiuixSwitchPreference(
+            key: ValueKey(controller.stateReady.value),
+            title: '自动检查更新',
+            startAction: const Icon(Icons.update_rounded),
+            value: controller.autoCheckUpdates.value,
+            enabled: controller.stateReady.value,
+            onChanged: controller.setAutoCheckUpdates,
+          ),
         ),
         const Padding(
           padding: EdgeInsets.only(left: 56, right: 20),
@@ -433,31 +549,40 @@ class _HomeState extends State<_Home> {
   );
 
   void _openPage(String title, Widget child) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => MiuixScaffold(
-          topBar: MiuixSmallTopAppBar(
-            title: title,
-            navigationIcon: const BackButton(),
-          ),
-          content: (padding) => Padding(
-            padding: padding + const EdgeInsets.all(20),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: child,
+    Get.to<void>(
+      () => MiuixSurface(
+        child: Column(
+          children: [
+            MiuixSmallTopAppBar(
+              title: title,
+              navigationIcon: const BackButton(),
+            ),
+            Expanded(
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: child,
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
+      routeName: '/$title',
     );
   }
 
   Future<void> _showAbout() async {
-    final info = await _appInfo;
-    if (!mounted || info == null) return;
+    final c = controller;
+    final info = await c.appInfo;
+    if (c.isClosed || !c.settings.value || info == null) return;
     final time = DateTime.fromMillisecondsSinceEpoch(info['buildTime']);
     _openPage(
       '关于',
@@ -484,8 +609,7 @@ class _HomeState extends State<_Home> {
                   MiuixArrowPreference(
                     title: '仓库地址',
                     summary: info['repository'],
-                    onClick: () =>
-                        _channel.invokeMethod<void>('openRepository'),
+                    onClick: c.openRepository,
                   ),
                 ],
               ),
@@ -496,27 +620,16 @@ class _HomeState extends State<_Home> {
     );
   }
 
-  Future<Map<String, List<LicenseEntry>>> _loadLicenses() async {
-    final hev = await _channel.invokeMethod<String>('hevLicense');
-    final licenses = <String, List<LicenseEntry>>{
-      'hev-socks5-tunnel': [
-        LicenseEntryWithLineBreaks(['hev-socks5-tunnel'], hev!),
-      ],
-    };
-    await for (final entry in LicenseRegistry.licenses) {
-      for (final package in entry.packages) {
-        (licenses[package] ??= []).add(entry);
-      }
-    }
-    return licenses;
-  }
-
   void _showLicenses() {
-    const direct = {'flutter_miuix': 'Apache-2.0', 'hev-socks5-tunnel': 'MIT'};
+    const direct = {
+      'flutter_miuix': 'Apache-2.0',
+      'get': 'MIT',
+      'hev-socks5-tunnel': 'MIT',
+    };
     _openPage(
       '开源许可',
       FutureBuilder(
-        future: _loadLicenses(),
+        future: controller.loadLicenses(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(child: MiuixText('许可加载失败'));
@@ -642,7 +755,9 @@ class _HomeState extends State<_Home> {
         ),
         const SizedBox(height: 16),
         MiuixText(
-          _vending ? '接管出境易后，点击开始安装打开商店详情页' : '未检测到出境易，接管后需手动打开出境易安装',
+          controller.vending.value
+              ? '接管出境易后，点击开始安装打开商店详情页'
+              : '未检测到出境易，接管后需手动打开出境易安装',
           style: theme.textStyles.footnote1,
           color: secondary,
         ),
