@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
     private ImageView appIcon;
     private Button choose;
     private Button toggle;
+    private boolean picking;
     private boolean importing;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -85,7 +86,6 @@ public final class MainActivity extends Activity {
         layout.addView(selectedInfo, infoParams);
 
         choose = new Button(this);
-        choose.setText("选择 APK");
         choose.setTextSize(16);
         choose.setOnClickListener(v -> pickApk());
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(
@@ -109,6 +109,7 @@ public final class MainActivity extends Activity {
         scroll.addView(layout, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
+        showSelected();
         refresh();
     }
 
@@ -117,14 +118,23 @@ public final class MainActivity extends Activity {
     }
 
     private void pickApk() {
-        if (TunnelService.active || importing) return;
+        if (TunnelService.active || picking || importing) return;
+        picking = true;
+        refresh();
+        choose.postOnAnimation(() -> choose.post(this::openPicker));
+    }
+
+    private void openPicker() {
+        if (isFinishing() || isDestroyed()) return;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
         try {
             startActivityForResult(intent, REQUEST_APK);
-        } catch (ActivityNotFoundException e) {
-            toastShort("未找到文件选择器");
+        } catch (ActivityNotFoundException | SecurityException e) {
+            picking = false;
+            refresh();
+            toastShort("无法打开文件选择器");
         }
     }
 
@@ -169,9 +179,12 @@ public final class MainActivity extends Activity {
             else toastShort("未获得 VPN 授权");
             return;
         }
-        if (request == REQUEST_APK && result == RESULT_OK && data != null
-                && data.getData() != null) {
-            importApk(data.getData());
+        if (request == REQUEST_APK) {
+            picking = false;
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                importApk(data.getData());
+            }
+            refresh();
         }
     }
 
@@ -183,7 +196,6 @@ public final class MainActivity extends Activity {
     private void importApk(Uri uri) {
         if (importing || TunnelService.active) return;
         importing = true;
-        refresh();
         final Context appContext = getApplicationContext();
         new Thread(() -> {
             String error = null;
@@ -221,6 +233,7 @@ public final class MainActivity extends Activity {
                 if (message != null) {
                     toastLong("导入失败：" + (message.isEmpty() ? "无法读取 APK" : message));
                 } else {
+                    showSelected();
                     toastShort("已选择 APK");
                 }
                 refresh();
@@ -262,7 +275,8 @@ public final class MainActivity extends Activity {
 
     private void refresh() {
         boolean active = TunnelService.active;
-        boolean busy = importing || TunnelService.stopping;
+        boolean busy = picking || importing || TunnelService.stopping;
+        choose.setText(picking ? "正在打开文件选择器…" : importing ? "正在导入 APK…" : "选择 APK");
         choose.setEnabled(!active && !busy);
         toggle.setEnabled(!busy);
         state.setText(TunnelService.stopping ? "正在断开 VPN" : active ? "正在接管出境易" : "VPN 未开启");
@@ -270,7 +284,6 @@ public final class MainActivity extends Activity {
         toggle.setText(TunnelService.stopping ? "正在断开" : active ? "断开" : "连接");
         toggle.setBackgroundTintList(ColorStateList.valueOf(
                 active ? 0xff35465e : 0xff2364e2));
-        showSelected();
     }
 
     private void showSelected() {
