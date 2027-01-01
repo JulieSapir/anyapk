@@ -1,4 +1,14 @@
 /build/
+/android/build/
 /.local/
 *.apk
 /*.mitm
+
+/.dart_tool/
+/.flutter-plugins-dependencies
+/.idea/
+*.iml
+
+/android/app/libs/
+/android/app/src/main/assets/LICENSE-hev
+/android/app/src/main/assets/store/store.p12

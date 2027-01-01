@@ -42,12 +42,12 @@ final class ApkInfo {
         try {
             drawable = pm.getApplicationIcon(app);
         } catch (Exception ignored) {}
-        if (drawable == null) drawable = context.getDrawable(R.drawable.vpn);
+        if (drawable == null) drawable = context.getDrawable(R.drawable.anyapk);
         byte[] png;
         try {
             png = iconPng(drawable);
         } catch (Exception e) {
-            png = iconPng(context.getDrawable(R.drawable.vpn));
+            png = iconPng(context.getDrawable(R.drawable.anyapk));
         }
         try (FileOutputStream out = new FileOutputStream(iconOut)) {
             out.write(png);

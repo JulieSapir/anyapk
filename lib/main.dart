@@ -1,0 +1,417 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+void main() => runApp(const AnyApk());
+
+class AnyApk extends StatelessWidget {
+  const AnyApk({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'AnyAPK',
+    debugShowCheckedModeBanner: false,
+    darkTheme: ThemeData.dark(),
+    home: MiuixSystemTheme(
+      textStyles: defaultTextStyles().copy(
+        title1: const TextStyle(fontFamily: 'Roboto', fontSize: 32),
+      ),
+      child: const DefaultTextStyle(
+        style: TextStyle(fontFamily: 'Roboto'),
+        child: _Home(),
+      ),
+    ),
+  );
+}
+
+class _Home extends StatefulWidget {
+  const _Home();
+
+  @override
+  State<_Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<_Home> {
+  static const _channel = MethodChannel('local.anyapk/apk');
+  final _messages = MiuixSnackbarHostState();
+  Map<String, dynamic>? _apk;
+  bool _busy = true;
+  bool _active = false;
+  bool _stopping = false;
+  bool _vending = false;
+  bool _showNotice = false;
+  bool _stateReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _channel.setMethodCallHandler(_onNativeCall);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _channel.setMethodCallHandler(null);
+    _messages.dispose();
+    super.dispose();
+  }
+
+  Future<dynamic> _onNativeCall(MethodCall call) async {
+    if (call.method == 'state' && call.arguments is Map) {
+      final state = Map<String, dynamic>.from(call.arguments as Map);
+      if (!mounted) return null;
+      setState(() => _applyState(state));
+    }
+    return null;
+  }
+
+  Future<void> _load() async {
+    try {
+      final apk = await _channel.invokeMapMethod<String, dynamic>('selected');
+      final state = await _channel.invokeMapMethod<String, dynamic>('state');
+      if (!mounted) return;
+      setState(() {
+        _apk = apk;
+        if (state != null) _applyState(state, initial: true);
+      });
+    } on PlatformException catch (error) {
+      if (mounted) _messages.showSnackbar(error.message ?? '操作失败，请重试');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _stateReady = true;
+        });
+      }
+    }
+  }
+
+  void _applyState(Map<String, dynamic> state, {bool initial = false}) {
+    final wasActive = _active;
+    _active = state['active'] == true;
+    _stopping = state['stopping'] == true;
+    _vending = state['vending'] == true;
+    if (!initial && _stateReady && _active && !wasActive && !_vending) {
+      _showNotice = true;
+    }
+    if (!_active || _vending) {
+      _showNotice = false;
+    }
+  }
+
+  Future<void> _run(String method) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      if (method == 'pick') {
+        final apk = await _channel.invokeMapMethod<String, dynamic>('pick');
+        if (mounted && apk != null) _apk = apk;
+      } else {
+        await _channel.invokeMethod<void>(method);
+      }
+    } on PlatformException catch (error) {
+      if (mounted) _messages.showSnackbar(error.message ?? '操作失败，请重试');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    final compact = MediaQuery.sizeOf(context).height < 560;
+    final apk = _apk;
+    final status = _stopping
+        ? '正在关闭接管'
+        : _active
+        ? '正在接管出境易'
+        : '未接管出境易';
+    final chooseEnabled = !_busy && !_active && !_stopping;
+    final toggleEnabled = !_busy && !_stopping;
+    final installEnabled = _active && !_busy && !_stopping && apk != null;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: theme.brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      child: MiuixScaffold(
+        topBar: MediaQuery.withNoTextScaling(
+          child: compact
+              ? MiuixSmallTopAppBar(title: 'AnyAPK', subtitle: status)
+              : MiuixTopAppBar(title: 'AnyAPK', subtitle: status),
+        ),
+        snackbarHost: MiuixSnackbarHost(state: _messages),
+        content: (padding) => Stack(
+          children: [
+            Padding(
+              padding: padding,
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: _busy
+                        ? MiuixInfiniteProgressIndicator(
+                            color: theme.colors.primary,
+                          )
+                        : apk == null
+                        ? _empty(theme)
+                        : _details(theme, apk),
+                  ),
+                ),
+              ),
+            ),
+            MiuixOverlayDialog(
+              show: _showNotice,
+              title: '接管已开启',
+              summary: '需要手动打开出境易安装',
+              onDismissRequest: () => setState(() => _showNotice = false),
+              content: Align(
+                alignment: Alignment.centerRight,
+                child: MiuixTextButton(
+                  '知道了',
+                  onPressed: () => setState(() => _showNotice = false),
+                ),
+              ),
+            ),
+          ],
+        ),
+        bottomBar: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: MiuixTextButton(
+                          apk == null ? '选择 APK' : '重新选择',
+                          minHeight: 52,
+                          enabled: chooseEnabled,
+                          onPressed: () => _run('pick'),
+                        ),
+                      ),
+                      Expanded(
+                        child: MiuixTextButton(
+                          _stopping
+                              ? '正在关闭接管'
+                              : _active
+                              ? '关闭接管'
+                              : '接管',
+                          minHeight: 52,
+                          enabled: toggleEnabled,
+                          onPressed: () => _run('toggle'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_vending)
+                    SizedBox(
+                      width: double.infinity,
+                      child: MiuixTextButton(
+                        '开始安装',
+                        minHeight: 52,
+                        enabled: installEnabled,
+                        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                        onPressed: () => _run('install'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _empty(MiuixThemeData theme) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const _ApkFolder(),
+      const SizedBox(height: 28),
+      MiuixText('安装本地应用', style: theme.textStyles.title2),
+      const SizedBox(height: 8),
+      MiuixText(
+        '选择 APK 文件，接管出境易后开始安装',
+        style: theme.textStyles.body2,
+        color: theme.colors.onSurfaceVariantSummary,
+        textAlign: TextAlign.center,
+      ),
+      const SizedBox(height: 56),
+    ],
+  );
+
+  Widget _details(MiuixThemeData theme, Map<String, dynamic> apk) {
+    final secondary = theme.colors.onSurfaceVariantSummary;
+    final fields = <String, String>{
+      '版本名称': apk['versionName'] == '' ? '未提供' : apk['versionName'],
+      '版本号': '${apk['versionCode']}',
+      '文件大小': _size(apk['size']),
+    };
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _icon(apk),
+        const SizedBox(height: 16),
+        MiuixText(
+          apk['label'],
+          style: theme.textStyles.title2,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 6),
+        MiuixText(
+          apk['packageName'],
+          style: theme.textStyles.body2,
+          color: secondary,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 28),
+        MiuixCard(
+          insideMargin: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+          child: Column(
+            children: [
+              for (final field in fields.entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Row(
+                    spacing: 12,
+                    children: [
+                      MiuixText(field.key, style: theme.textStyles.body1),
+                      Expanded(
+                        child: MiuixText(
+                          field.value,
+                          style: theme.textStyles.body1,
+                          color: secondary,
+                          textAlign: TextAlign.end,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        MiuixText(
+          _vending
+              ? '接管出境易后，点击开始安装打开商店详情页'
+              : '未检测到出境易，接管后需手动打开出境易安装',
+          style: theme.textStyles.footnote1,
+          color: secondary,
+        ),
+      ],
+    );
+  }
+
+  Widget _icon(Map<String, dynamic> apk) {
+    final icon = apk['icon'];
+    if (icon is List<int>) {
+      return Image.memory(
+        icon is Uint8List ? icon : Uint8List.fromList(icon),
+        width: 88,
+        height: 88,
+      );
+    }
+    return const SizedBox(
+      width: 88,
+      height: 88,
+      child: FittedBox(child: _ApkFolder()),
+    );
+  }
+
+  String _size(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+}
+
+class _ApkFolder extends StatelessWidget {
+  const _ApkFolder();
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      width: 144,
+      height: 132,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          Positioned(
+            left: 4,
+            top: 26,
+            child: MiuixSurface(
+              color: const Color(0xff286de9),
+              cornerRadius: 14,
+              child: const SizedBox(width: 68, height: 48),
+            ),
+          ),
+          const MiuixSurface(
+            color: Color(0xff286de9),
+            cornerRadius: 20,
+            child: SizedBox(width: 136, height: 94),
+          ),
+          Positioned(
+            bottom: 20,
+            child: Transform.rotate(
+              angle: 0.12,
+              child: Container(
+                alignment: Alignment.topCenter,
+                width: 90,
+                height: 102,
+                padding: const EdgeInsets.only(top: 14),
+                decoration: const ShapeDecoration(
+                  shape: MiuixSquircleBorder(cornerRadius: 16),
+                  color: Colors.white,
+                  shadows: [
+                    BoxShadow(color: Color(0x242964ab), blurRadius: 14),
+                  ],
+                ),
+                child: const Text(
+                  'APK',
+                  style: TextStyle(
+                    color: Color(0xff377cea),
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Container(
+            height: 76,
+            decoration: const ShapeDecoration(
+              shape: MiuixSquircleBorder(cornerRadius: 20),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xff85caff), Color(0xff3482ff)],
+              ),
+              shadows: [
+                BoxShadow(
+                  color: Color(0x303482ff),
+                  blurRadius: 24,
+                  offset: Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Center(
+              child: MiuixIcon(
+                vector: MiuixIcons.extended.byName('download'),
+                size: 36,
+                tint: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}

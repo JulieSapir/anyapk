@@ -88,7 +88,7 @@ public final class TunnelService extends VpnService {
 
     private Notification notification(String text) {
         return new Notification.Builder(this, "vpn")
-                .setSmallIcon(R.drawable.vpn).setContentTitle("AnyAPK VPN")
+                .setSmallIcon(R.drawable.ic_notification).setContentTitle("AnyAPK VPN")
                 .setContentText(text)
                 .setContentIntent(PendingIntent.getActivity(this, 0,
                         new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
