@@ -87,7 +87,7 @@ final class ApkInfo {
         }
     }
 
-    private static byte[] iconPng(Drawable drawable) throws IOException {
+    static byte[] iconPng(Drawable drawable) throws IOException {
         int width = drawable == null ? 0 : drawable.getIntrinsicWidth();
         int height = drawable == null ? 0 : drawable.getIntrinsicHeight();
         int size = Math.max(192, Math.max(width, height));

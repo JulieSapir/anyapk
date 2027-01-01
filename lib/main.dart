@@ -40,6 +40,7 @@ class _Home extends StatefulWidget {
 
 class _HomeState extends State<_Home> {
   static const _channel = MethodChannel('local.anyapk/apk');
+  late final _appInfo = _channel.invokeMapMethod<String, dynamic>('appInfo');
   final _messages = MiuixSnackbarHostState();
   Map<String, dynamic>? _apk;
   String? _updateUrl;
@@ -369,18 +370,18 @@ class _HomeState extends State<_Home> {
           child: MiuixHorizontalDivider(),
         ),
         MiuixArrowPreference(
-          title: '关于',
-          startAction: const Icon(Icons.info_outline_rounded),
-          onClick: _showAbout,
+          title: '开源许可',
+          startAction: const Icon(Icons.description_outlined),
+          onClick: _showLicenses,
         ),
         const Padding(
           padding: EdgeInsets.only(left: 56, right: 20),
           child: MiuixHorizontalDivider(),
         ),
         MiuixArrowPreference(
-          title: '开源许可',
-          startAction: const Icon(Icons.description_outlined),
-          onClick: _showLicenses,
+          title: '关于',
+          startAction: const Icon(Icons.info_outline_rounded),
+          onClick: _showAbout,
         ),
       ],
     ),
@@ -410,7 +411,7 @@ class _HomeState extends State<_Home> {
   }
 
   Future<void> _showAbout() async {
-    final info = await _channel.invokeMapMethod<String, dynamic>('appInfo');
+    final info = await _appInfo;
     if (!mounted || info == null) return;
     final time = DateTime.fromMillisecondsSinceEpoch(info['buildTime']);
     _openPage(
@@ -419,7 +420,7 @@ class _HomeState extends State<_Home> {
         child: Column(
           children: [
             const SizedBox(height: 24),
-            const SizedBox(height: 96, child: FittedBox(child: _ApkFolder())),
+            _icon(info, size: 96),
             const SizedBox(height: 16),
             const MiuixText(
               'AnyAPK',
@@ -604,19 +605,18 @@ class _HomeState extends State<_Home> {
     );
   }
 
-  Widget _icon(Map<String, dynamic> apk) {
+  Widget _icon(Map<String, dynamic> apk, {double size = 88}) {
     final icon = apk['icon'];
     if (icon is List<int>) {
       return Image.memory(
         icon is Uint8List ? icon : Uint8List.fromList(icon),
-        width: 88,
-        height: 88,
+        width: size,
+        height: size,
       );
     }
-    return const SizedBox(
-      width: 88,
-      height: 88,
-      child: FittedBox(child: _ApkFolder()),
+    return SizedBox.square(
+      dimension: size,
+      child: const FittedBox(child: _ApkFolder()),
     );
   }
 

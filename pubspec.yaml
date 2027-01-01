@@ -1,6 +1,6 @@
 name: anyapk
 publish_to: none
-version: 2.1.2+beta
+version: 2.2.0+release
 
 environment:
   sdk: ^3.12.2
