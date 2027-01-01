@@ -77,12 +77,12 @@ final class StoreProxy {
     StoreProxy(File storeDir, File dataDir) throws IOException {
         this.meta = AppMeta.load(dataDir);
         if (meta == null || meta.packageName.isEmpty()) {
-            throw new IOException("尚未选择 APK");
+            throw new IOException("尚未选择安装包");
         }
         this.apk = new File(dataDir, "selected.apk");
-        if (!apk.isFile()) throw new IOException("尚未选择 APK");
+        if (!apk.isFile()) throw new IOException("尚未选择安装包");
         if (meta.size > 0 && meta.size != apk.length()) {
-            throw new IOException("APK 文件已变化，请重新选择");
+            throw new IOException("安装包已变化，请重新选择");
         }
         File iconFile = new File(dataDir, "selected.png");
         this.icon = iconFile.isFile() ? Files.readAllBytes(iconFile.toPath()) : null;
@@ -112,7 +112,7 @@ final class StoreProxy {
             long appInfoId = 1_000_000_000L
                     + ((meta.packageName.hashCode() & 0x7fffffffL) % 1_000_000_000L);
             this.downloadUrl = "https://gp-app.chujingapp.com/apks/" + meta.packageName
-                    + "-" + meta.versionCode + ".apk";
+                    + "-" + meta.versionCode + (meta.isXapk() ? "-" + meta.minSdk + ".xapk" : ".apk");
             this.iconUrl = "https://prod-static.chujingapp.com/ooc_assistant/icons/"
                     + meta.packageName + "-" + meta.versionCode + ".png";
             this.realIconUrl = "https://gp-app.chujingapp.com/icons/"
@@ -645,7 +645,8 @@ final class StoreProxy {
         StringBuilder response = new StringBuilder();
         response.append(status == 206 ? "HTTP/1.1 206 Partial Content" : "HTTP/1.1 200 OK")
                 .append("\r\n");
-        response.append("Content-Type: application/vnd.android.package-archive\r\n");
+        response.append("Content-Type: ").append(meta.isXapk()
+                ? "application/octet-stream" : "application/vnd.android.package-archive").append("\r\n");
         response.append("Content-Length: ").append(length).append("\r\n");
         if (status == 206) {
             response.append("Content-Range: bytes ").append(start).append("-")

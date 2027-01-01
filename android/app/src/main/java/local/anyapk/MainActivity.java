@@ -95,7 +95,7 @@ public final class MainActivity extends FlutterActivity {
             return;
         }
         if (importing) {
-            result.error("busy", "正在导入 APK", null);
+            result.error("busy", "正在导入安装包", null);
             return;
         }
         if (picker != null) {
@@ -125,7 +125,7 @@ public final class MainActivity extends FlutterActivity {
                 Map<String, Object> apk = toMap(meta, readIcon(dir));
                 runOnUiThread(() -> result.success(apk));
             } catch (RuntimeException e) {
-                runOnUiThread(() -> result.error("read", "无法读取已选 APK", null));
+                runOnUiThread(() -> result.error("read", "无法读取已选安装包", null));
             }
         });
     }
@@ -152,7 +152,7 @@ public final class MainActivity extends FlutterActivity {
 
     private void importApk(Uri uri, MethodChannel.Result result) {
         if (TunnelService.active || TunnelService.stopping) {
-            result.error("vpn", "无法在接管期间更换 APK", null);
+            result.error("vpn", "无法在接管期间更换安装包", null);
             return;
         }
         importing = true;
@@ -169,7 +169,7 @@ public final class MainActivity extends FlutterActivity {
                 tempIcon = File.createTempFile("import-", ".png", dir);
                 tempJson = File.createTempFile("import-", ".json", dir);
                 copyUri(appContext, uri, tempApk);
-                AppMeta meta = ApkInfo.describe(appContext, tempApk, tempIcon);
+                AppMeta meta = ApkArchive.prepare(appContext, tempApk, tempIcon);
                 meta.write(tempJson);
                 Files.move(tempApk.toPath(), new File(dir, "selected.apk").toPath(),
                         StandardCopyOption.REPLACE_EXISTING);
@@ -184,7 +184,7 @@ public final class MainActivity extends FlutterActivity {
             } catch (Exception e) {
                 String message = e.getMessage();
                 error = "导入失败：" + (message == null || message.isEmpty()
-                        ? "无法读取 APK" : message);
+                        ? "无法读取安装包" : message);
             } finally {
                 deleteQuietly(tempApk);
                 deleteQuietly(tempIcon);
@@ -217,11 +217,11 @@ public final class MainActivity extends FlutterActivity {
             return;
         }
         if (importing) {
-            result.error("busy", "正在导入 APK", null);
+            result.error("busy", "正在导入安装包", null);
             return;
         }
         if (!hasSelection()) {
-            result.error("missing", "请先选择要安装的 APK", null);
+            result.error("missing", "请先选择安装包", null);
             return;
         }
         if (TunnelService.hasVpn(this)) {
@@ -270,12 +270,12 @@ public final class MainActivity extends FlutterActivity {
 
     private void startInstall(MethodChannel.Result result) {
         if (!TunnelService.active || !hasSelection()) {
-            result.error("state", "请先选择 APK 并接管出境易", null);
+            result.error("state", "请先选择安装包并接管出境易", null);
             return;
         }
         AppMeta meta = AppMeta.load(getFilesDir());
         if (meta == null) {
-            result.error("missing", "请先选择 APK", null);
+            result.error("missing", "请先选择安装包", null);
             return;
         }
         try {
@@ -320,6 +320,8 @@ public final class MainActivity extends FlutterActivity {
         result.put("minSdk", meta.minSdk);
         result.put("size", meta.size);
         result.put("signer", meta.signer);
+        result.put("format", meta.format);
+        result.put("apkCount", meta.apkCount);
         if (icon != null) result.put("icon", icon);
         return result;
     }

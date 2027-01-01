@@ -16,28 +16,32 @@ import java.io.IOException;
 import java.security.MessageDigest;
 
 final class ApkInfo {
-    private ApkInfo() {}
+    final PackageInfo info;
+    final String name;
+    final long versionCode;
+    final String versionName;
+    final int apkCount;
 
-    static AppMeta describe(Context context, File apk, File iconOut) throws Exception {
+    ApkInfo(Context context, File apk, File iconOut) throws IOException {
         PackageManager pm = context.getPackageManager();
         int flags = PackageManager.GET_META_DATA | PackageManager.GET_ACTIVITIES;
         if (Build.VERSION.SDK_INT >= 28) flags |= PackageManager.GET_SIGNING_CERTIFICATES;
         else flags |= PackageManager.GET_SIGNATURES;
-        PackageInfo info = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+        info = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
         if (info == null || info.applicationInfo == null || info.packageName == null
                 || info.packageName.trim().isEmpty()) {
-            throw new IOException("无法解析 APK");
+            throw new IOException(apk.isDirectory() ? "无法解析分包，请检查主包、版本和签名" : "无法解析 APK");
         }
         ApplicationInfo app = info.applicationInfo;
-        app.sourceDir = apk.getAbsolutePath();
-        app.publicSourceDir = apk.getAbsolutePath();
+        if (apk.isFile()) app.sourceDir = apk.getAbsolutePath();
+        app.publicSourceDir = app.sourceDir;
+        app.splitPublicSourceDirs = app.splitSourceDirs;
+        apkCount = 1 + (info.splitNames == null ? 0 : info.splitNames.length);
         CharSequence label = pm.getApplicationLabel(app);
-        String name = label == null ? "" : label.toString().trim();
-        if (name.isEmpty()) name = info.packageName;
-        long versionCode = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
-        String versionName = info.versionName == null ? "" : info.versionName;
-        int minSdk = app.minSdkVersion;
-        String signer = signer(info);
+        String text = label == null ? "" : label.toString().trim();
+        name = text.isEmpty() ? info.packageName : text;
+        versionCode = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        versionName = info.versionName == null ? "" : info.versionName;
         Drawable drawable = null;
         try {
             drawable = pm.getApplicationIcon(app);
@@ -52,8 +56,11 @@ final class ApkInfo {
         try (FileOutputStream out = new FileOutputStream(iconOut)) {
             out.write(png);
         }
-        return new AppMeta(name, info.packageName, versionCode, versionName, minSdk,
-                apk.length(), signer);
+    }
+
+    AppMeta describe(File payload, String format) {
+        return new AppMeta(name, info.packageName, versionCode, versionName,
+                info.applicationInfo.minSdkVersion, payload.length(), signer(info), format, apkCount);
     }
 
     private static String signer(PackageInfo info) {

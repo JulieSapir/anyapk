@@ -252,7 +252,7 @@ class _HomeState extends State<_Home> {
                 children: [
                   Expanded(
                     child: MiuixTextButton(
-                      apk == null ? '选择 APK' : '重新选择',
+                      apk == null ? '选择安装包' : '重新选择',
                       minHeight: 52,
                       enabled: chooseEnabled,
                       onPressed: () => _run('pick'),
@@ -454,7 +454,7 @@ class _HomeState extends State<_Home> {
       MiuixText('安装本地应用', style: theme.textStyles.title2),
       const SizedBox(height: 8),
       MiuixText(
-        '选择 APK 文件，接管出境易后开始安装',
+        '支持 APK、XAPK 和 APKS\n选择安装包，接管出境易后开始安装',
         style: theme.textStyles.body2,
         color: theme.colors.onSurfaceVariantSummary,
         textAlign: TextAlign.center,
@@ -469,7 +469,10 @@ class _HomeState extends State<_Home> {
     bool compact,
   ) {
     final secondary = theme.colors.onSurfaceVariantSummary;
+    final format = apk['format'] ?? 'APK';
+    final count = apk['apkCount'] ?? 1;
     final fields = <String, String>{
+      '安装包格式': count > 1 ? '$format（$count 个 APK）' : format,
       '版本名称': apk['versionName'] == '' ? '未提供' : apk['versionName'],
       '版本号': '${apk['versionCode']}',
       '文件大小': _size(apk['size']),

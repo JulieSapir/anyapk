@@ -15,9 +15,11 @@ final class AppMeta {
     final int minSdk;
     final long size;
     final String signer;
+    final String format;
+    final int apkCount;
 
     AppMeta(String label, String packageName, long versionCode, String versionName,
-            int minSdk, long size, String signer) {
+            int minSdk, long size, String signer, String format, int apkCount) {
         this.label = label;
         this.packageName = packageName;
         this.versionCode = versionCode;
@@ -25,6 +27,12 @@ final class AppMeta {
         this.minSdk = minSdk;
         this.size = size;
         this.signer = signer;
+        this.format = format;
+        this.apkCount = apkCount;
+    }
+
+    boolean isXapk() {
+        return format.equals("XAPK") || apkCount > 1;
     }
 
     static AppMeta load(File dir) {
@@ -43,7 +51,9 @@ final class AppMeta {
                     json.optString("versionName", ""),
                     json.optInt("minSdk"),
                     json.optLong("size"),
-                    json.optString("signer", ""));
+                    json.optString("signer", ""),
+                    json.optString("format", "APK"),
+                    json.optInt("apkCount", 1));
         } catch (Exception e) {
             return null;
         }
@@ -66,6 +76,8 @@ final class AppMeta {
             json.put("minSdk", minSdk);
             json.put("size", size);
             json.put("signer", signer);
+            json.put("format", format);
+            json.put("apkCount", apkCount);
             Files.write(file.toPath(), json.toString().getBytes(StandardCharsets.UTF_8));
         } catch (org.json.JSONException e) {
             throw new IOException("无法写入 APK 信息", e);
