@@ -1,11 +1,14 @@
 package local.anyapk;
 
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.VpnService;
+import android.os.Bundle;
 import android.widget.Toast;
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
@@ -16,7 +19,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Scanner;
 import java.util.concurrent.ExecutorService;
@@ -36,7 +41,61 @@ public final class MainActivity extends FlutterActivity {
     private MethodChannel channel;
     private MethodChannel.Result picker;
     private MethodChannel.Result vpnConsent;
+    private Uri incoming;
+    private AppMeta replacement;
+    private MethodChannel.Result afterStop;
     private boolean importing;
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Intent intent = getIntent();
+        if (savedInstanceState == null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            receivePackage(intent);
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        receivePackage(intent);
+    }
+
+    private void receivePackage(Intent intent) {
+        boolean multiple = Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction());
+        boolean send = multiple || Intent.ACTION_SEND.equals(intent.getAction());
+        if (!send && !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        Uri uri = intent.getData();
+        ClipData clip = intent.getClipData();
+        if (send) {
+            List<?> streams = multiple ? intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM) : null;
+            if ((streams != null && streams.size() > 1) || (clip != null && clip.getItemCount() > 1)) {
+                Toast.makeText(this, "请一次只分享一个安装包", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Object stream = streams != null && !streams.isEmpty() ? streams.get(0)
+                    : intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream instanceof Uri) uri = (Uri) stream;
+        }
+        if (uri == null && clip != null && clip.getItemCount() > 0) uri = clip.getItemAt(0).getUri();
+        if (uri == null || !isLocalFile(uri)) {
+            Toast.makeText(this, "请选择本地安装包文件", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!send && intent.getType() == null && ContentResolver.SCHEME_FILE.equals(uri.getScheme())
+                && !ApkArchive.hasPackageExtension(uri.getPath())) {
+            Toast.makeText(this, "请选择 APK、XAPK、APKS 或 APK.1 文件", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        incoming = uri;
+        notifyFlutter();
+    }
+
+    private static boolean isLocalFile(Uri uri) {
+        if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return true;
+        String path = uri.getPath();
+        return ContentResolver.SCHEME_FILE.equals(uri.getScheme()) && path != null
+                && (path.startsWith("/storage/") || path.startsWith("/sdcard/"))
+                && !path.contains("/../");
+    }
 
     @Override public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);
@@ -86,6 +145,15 @@ public final class MainActivity extends FlutterActivity {
                     break;
                 case "pick":
                     pickApk(result);
+                    break;
+                case "openPackage":
+                    Uri uri = incoming;
+                    incoming = null;
+                    if (uri == null) result.success(null);
+                    else importApk(uri, result);
+                    break;
+                case "replace":
+                    replaceApk((boolean) call.arguments, result);
                     break;
                 case "state":
                     result.success(state());
@@ -146,10 +214,6 @@ public final class MainActivity extends FlutterActivity {
     }
 
     private void pickApk(MethodChannel.Result result) {
-        if (TunnelService.active) {
-            result.error("vpn", "请先关闭接管", null);
-            return;
-        }
         if (TunnelService.stopping) {
             result.error("busy", "正在关闭接管", null);
             return;
@@ -194,8 +258,8 @@ public final class MainActivity extends FlutterActivity {
     }
 
     private void importApk(Uri uri, MethodChannel.Result result) {
-        if (TunnelService.active || TunnelService.stopping) {
-            result.error("vpn", "无法在接管期间更换安装包", null);
+        if (importing || replacement != null || TunnelService.stopping) {
+            result.error("busy", "请等待当前操作完成", null);
             return;
         }
         importing = true;
@@ -219,16 +283,45 @@ public final class MainActivity extends FlutterActivity {
                     selected.close();
                     return;
                 }
-                if (TunnelService.active || TunnelService.stopping) {
-                    selected.close();
-                    result.error("vpn", "无法在接管期间更换安装包", null);
+                replacement = selected;
+                if (TunnelService.active) {
+                    result.success(Collections.singletonMap("confirm",
+                            selected.label + "（" + selected.packageName + "）"));
                     return;
                 }
-                TunnelService.select(selected);
-                result.success(toMap(selected));
-                notifyFlutter();
+                replaceApk(true, result);
             });
         });
+    }
+
+    private void replaceApk(boolean accept, MethodChannel.Result result) {
+        if (!accept || replacement == null) {
+            if (replacement != null) replacement.close();
+            replacement = null;
+            result.success(null);
+            return;
+        }
+        if (TunnelService.active && !requestDisconnect(result)) {
+            replacement.close();
+            replacement = null;
+            return;
+        }
+        if (TunnelService.active || TunnelService.stopping) {
+            afterStop = result;
+            return;
+        }
+        TunnelService.select(replacement);
+        replacement = null;
+        result.success(toMap(TunnelService.selected));
+    }
+
+    private boolean requestDisconnect(MethodChannel.Result result) {
+        try {
+            if (startService(new Intent(this, TunnelService.class)
+                    .setAction(TunnelService.ACTION_DISCONNECT)) != null) return true;
+        } catch (RuntimeException ignored) {}
+        result.error("vpn", "断开请求失败，请在系统 VPN 设置中断开", null);
+        return false;
     }
 
     private void toggleVpn(MethodChannel.Result result) {
@@ -237,13 +330,7 @@ public final class MainActivity extends FlutterActivity {
             return;
         }
         if (TunnelService.active) {
-            try {
-                startService(new Intent(this, TunnelService.class)
-                        .setAction(TunnelService.ACTION_DISCONNECT));
-                result.success(null);
-            } catch (RuntimeException e) {
-                result.error("vpn", "断开请求失败，请在系统 VPN 设置中断开", null);
-            }
+            if (requestDisconnect(result)) result.success(null);
             return;
         }
         if (importing) {
@@ -330,6 +417,7 @@ public final class MainActivity extends FlutterActivity {
         result.put("selected", TunnelService.selected != null);
         result.put("active", TunnelService.active);
         result.put("stopping", TunnelService.stopping);
+        result.put("incoming", incoming != null);
         result.put("vending", hasVending());
         result.put(AUTO_CHECK_UPDATES, autoCheckUpdates());
         return result;
@@ -360,6 +448,11 @@ public final class MainActivity extends FlutterActivity {
     private void notifyFlutter() {
         runOnUiThread(() -> {
             if (channel != null && !isFinishing() && !isDestroyed()) {
+                if (afterStop != null && !TunnelService.active && !TunnelService.stopping) {
+                    MethodChannel.Result pending = afterStop;
+                    afterStop = null;
+                    replaceApk(true, pending);
+                }
                 channel.invokeMethod("state", state());
             }
         });
@@ -367,6 +460,7 @@ public final class MainActivity extends FlutterActivity {
 
     @Override protected void onDestroy() {
         TunnelService.onChange = null;
+        if (replacement != null) replacement.close();
         if (!isChangingConfigurations() && !TunnelService.active && !TunnelService.stopping) {
             TunnelService.select(null);
         }

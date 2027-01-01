@@ -43,6 +43,8 @@ class _HomeState extends State<_Home> {
   late final _appInfo = _channel.invokeMapMethod<String, dynamic>('appInfo');
   final _messages = MiuixSnackbarHostState();
   Map<String, dynamic>? _apk;
+  String? _replacement;
+  bool _incoming = false;
   String? _updateUrl;
   bool _autoCheckUpdates = true;
   bool _settings = false;
@@ -79,6 +81,7 @@ class _HomeState extends State<_Home> {
       final state = Map<String, dynamic>.from(call.arguments as Map);
       if (!mounted) return null;
       setState(() => _applyState(state));
+      _openIncoming();
     }
     return null;
   }
@@ -101,6 +104,7 @@ class _HomeState extends State<_Home> {
           _busy = false;
           _stateReady = true;
         });
+        _openIncoming();
       }
     }
   }
@@ -132,6 +136,7 @@ class _HomeState extends State<_Home> {
 
   void _applyState(Map<String, dynamic> state, {bool initial = false}) {
     final wasActive = _active;
+    _incoming = state['incoming'] == true;
     if (initial) _autoCheckUpdates = state['autoCheckUpdates'] != false;
     if (state['selected'] == false) _setApk(null);
     _active = state['active'] == true;
@@ -145,20 +150,37 @@ class _HomeState extends State<_Home> {
     }
   }
 
-  Future<void> _run(String method) async {
+  void _openIncoming() {
+    if (!_incoming || _busy || _stopping || _replacement != null) return;
+    _incoming = false;
+    _settings = false;
+    _showNotice = false;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _run('openPackage');
+  }
+
+  Future<void> _run(String method, [bool? accept]) async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      if (method == 'replace') _replacement = null;
+    });
     try {
-      if (method == 'pick') {
-        final apk = await _channel.invokeMapMethod<String, dynamic>('pick');
-        if (mounted && apk != null) _setApk(apk);
-      } else {
-        await _channel.invokeMethod<void>(method);
+      final apk = await _channel.invokeMapMethod<String, dynamic>(
+        method,
+        accept,
+      );
+      if (mounted && apk != null) {
+        _replacement = apk['confirm'];
+        if (_replacement == null) _setApk(apk);
       }
     } on PlatformException catch (error) {
       if (mounted) _messages.showSnackbar(error.message ?? '操作失败，请重试');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        _openIncoming();
+      }
     }
   }
 
@@ -222,7 +244,7 @@ class _HomeState extends State<_Home> {
                   : page,
             ),
             MiuixOverlayDialog(
-              show: !_settings && _showNotice,
+              show: !_settings && _showNotice && _replacement == null,
               title: '接管已开启',
               summary: '需要手动打开出境易安装',
               onDismissRequest: () => setState(() => _showNotice = false),
@@ -235,7 +257,31 @@ class _HomeState extends State<_Home> {
               ),
             ),
             MiuixOverlayDialog(
-              show: _updateUrl != null && !_showNotice,
+              show: _replacement != null,
+              title: '更换安装包？',
+              summary: '将切换到 ${_replacement ?? ''}。当前接管会关闭，需手动重新开启。',
+              onDismissRequest: () => _run('replace', false),
+              content: Row(
+                spacing: 12,
+                children: [
+                  Expanded(
+                    child: MiuixTextButton(
+                      '取消',
+                      onPressed: () => _run('replace', false),
+                    ),
+                  ),
+                  Expanded(
+                    child: MiuixTextButton(
+                      '确认更换',
+                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                      onPressed: () => _run('replace', true),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            MiuixOverlayDialog(
+              show: _updateUrl != null && !_showNotice && _replacement == null,
               title: '发现更新',
               summary: '有新版本可用，是否前往更新？',
               onDismissRequest: () => setState(() => _updateUrl = null),
@@ -297,9 +343,8 @@ class _HomeState extends State<_Home> {
 
   Widget _actions() {
     final apk = _apk;
-    final chooseEnabled = !_busy && !_active && !_stopping;
-    final toggleEnabled = !_busy && !_stopping;
-    final installEnabled = _active && !_busy && !_stopping && apk != null;
+    final enabled = !_busy && !_stopping;
+    final installEnabled = _active && enabled && apk != null;
     return SafeArea(
       top: false,
       bottom: false,
@@ -319,7 +364,7 @@ class _HomeState extends State<_Home> {
                     child: MiuixTextButton(
                       apk == null ? '选择安装包' : '重新选择',
                       minHeight: 52,
-                      enabled: chooseEnabled,
+                      enabled: enabled,
                       onPressed: () => _run('pick'),
                     ),
                   ),
@@ -331,7 +376,7 @@ class _HomeState extends State<_Home> {
                           ? '关闭接管'
                           : '接管',
                       minHeight: 52,
-                      enabled: toggleEnabled,
+                      enabled: enabled,
                       onPressed: () => _run('toggle'),
                     ),
                   ),
@@ -530,7 +575,7 @@ class _HomeState extends State<_Home> {
       MiuixText('安装本地应用', style: theme.textStyles.title2),
       const SizedBox(height: 8),
       MiuixText(
-        '支持 APK、XAPK 和 APKS\n选择安装包，接管出境易后开始安装',
+        '支持 APK、XAPK 和 APKS，兼容 .apk.1\n选择安装包，接管出境易后开始安装',
         style: theme.textStyles.body2,
         color: theme.colors.onSurfaceVariantSummary,
         textAlign: TextAlign.center,

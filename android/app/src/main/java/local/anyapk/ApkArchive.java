@@ -145,14 +145,24 @@ final class ApkArchive {
         return bytes;
     }
 
+    static boolean hasPackageExtension(String path) {
+        String name = path.toLowerCase(Locale.ROOT);
+        return isApk(name) || name.endsWith(".xapk") || name.endsWith(".apks");
+    }
+
+    private static boolean isApk(String name) {
+        return name.endsWith(".apk") || name.endsWith(".apk.1");
+    }
+
     private static List<String> apkPaths(ZipFile zip, JSONObject manifest) throws IOException, JSONException {
         List<String> paths = new ArrayList<>();
         Enumeration<? extends ZipEntry> entries = zip.entries();
         while (entries.hasMoreElements()) {
             String path = entries.nextElement().getName();
             if (!safePath(path)) throw new IOException("安装包内包含无效路径");
-            if (path.toLowerCase(Locale.ROOT).endsWith(".apk")) paths.add(path);
-            if (manifest == null && path.toLowerCase(Locale.ROOT).endsWith(".obb")) {
+            String name = path.toLowerCase(Locale.ROOT);
+            if (isApk(name)) paths.add(path);
+            if (manifest == null && name.endsWith(".obb")) {
                 throw new IOException("含 OBB 的安装包缺少 XAPK 清单");
             }
         }
@@ -183,7 +193,7 @@ final class ApkArchive {
         byte[] buffer = new byte[64 * 1024];
         for (String path : paths) {
             ZipEntry entry = zip.getEntry(path);
-            if (entry == null || entry.getSize() <= 0 || !path.toLowerCase(Locale.ROOT).endsWith(".apk")
+            if (entry == null || entry.getSize() <= 0 || !isApk(path.toLowerCase(Locale.ROOT))
                     || !seen.add(path)) throw new IOException("分包缺失或重复");
             long remaining = entry.getSize();
             if (remaining > available) throw new IOException("分包过大或存储空间不足");

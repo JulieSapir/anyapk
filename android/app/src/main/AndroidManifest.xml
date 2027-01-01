@@ -11,13 +11,108 @@
     <application android:name="${applicationName}" android:label="AnyAPK"
         android:icon="@drawable/anyapk" android:allowBackup="false">
         <activity android:name="local.anyapk.MainActivity" android:exported="true"
-            android:launchMode="singleTop" android:theme="@style/LaunchTheme"
+            android:launchMode="singleTask" android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize">
             <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="application/*" />
+                <data android:mimeType="binary/octet-stream" />
+                <data android:mimeType="file/*" />
+                <data android:mimeType="unknown/unknown" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+                <data android:mimeType="application/apk" />
+                <data android:mimeType="application/x-apk" />
+                <data android:mimeType="application/xapk" />
+                <data android:mimeType="application/x-xapk" />
+                <data android:mimeType="application/apks" />
+                <data android:mimeType="application/x-apks" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:scheme="content" android:host="*" />
+                <data android:scheme="file" android:host="*" />
+                <data android:pathSuffix=".apk" />
+                <data android:pathSuffix=".apK" />
+                <data android:pathSuffix=".aPk" />
+                <data android:pathSuffix=".aPK" />
+                <data android:pathSuffix=".Apk" />
+                <data android:pathSuffix=".ApK" />
+                <data android:pathSuffix=".APk" />
+                <data android:pathSuffix=".APK" />
+                <data android:pathSuffix=".xapk" />
+                <data android:pathSuffix=".xapK" />
+                <data android:pathSuffix=".xaPk" />
+                <data android:pathSuffix=".xaPK" />
+                <data android:pathSuffix=".xApk" />
+                <data android:pathSuffix=".xApK" />
+                <data android:pathSuffix=".xAPk" />
+                <data android:pathSuffix=".xAPK" />
+                <data android:pathSuffix=".Xapk" />
+                <data android:pathSuffix=".XapK" />
+                <data android:pathSuffix=".XaPk" />
+                <data android:pathSuffix=".XaPK" />
+                <data android:pathSuffix=".XApk" />
+                <data android:pathSuffix=".XApK" />
+                <data android:pathSuffix=".XAPk" />
+                <data android:pathSuffix=".XAPK" />
+                <data android:pathSuffix=".apks" />
+                <data android:pathSuffix=".apkS" />
+                <data android:pathSuffix=".apKs" />
+                <data android:pathSuffix=".apKS" />
+                <data android:pathSuffix=".aPks" />
+                <data android:pathSuffix=".aPkS" />
+                <data android:pathSuffix=".aPKs" />
+                <data android:pathSuffix=".aPKS" />
+                <data android:pathSuffix=".Apks" />
+                <data android:pathSuffix=".ApkS" />
+                <data android:pathSuffix=".ApKs" />
+                <data android:pathSuffix=".ApKS" />
+                <data android:pathSuffix=".APks" />
+                <data android:pathSuffix=".APkS" />
+                <data android:pathSuffix=".APKs" />
+                <data android:pathSuffix=".APKS" />
+                <data android:pathSuffix=".apk.1" />
+                <data android:pathSuffix=".apK.1" />
+                <data android:pathSuffix=".aPk.1" />
+                <data android:pathSuffix=".aPK.1" />
+                <data android:pathSuffix=".Apk.1" />
+                <data android:pathSuffix=".ApK.1" />
+                <data android:pathSuffix=".APk.1" />
+                <data android:pathSuffix=".APK.1" />
             </intent-filter>
         </activity>
         <service android:name="local.anyapk.TunnelService" android:exported="false"
