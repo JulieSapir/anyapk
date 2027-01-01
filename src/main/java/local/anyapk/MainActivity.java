@@ -1,6 +1,7 @@
 package local.anyapk;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -40,6 +41,8 @@ public final class MainActivity extends Activity {
     private Button choose;
     private Button toggle;
     private Button install;
+    private AlertDialog takeoverNotice;
+    private boolean wasActive = TunnelService.active;
     private boolean picking;
     private boolean importing;
 
@@ -312,6 +315,11 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
 
+    @Override protected void onDestroy() {
+        if (takeoverNotice != null) takeoverNotice.dismiss();
+        super.onDestroy();
+    }
+
     private void refresh() {
         boolean active = TunnelService.active;
         boolean busy = picking || importing || TunnelService.stopping;
@@ -325,6 +333,27 @@ public final class MainActivity extends Activity {
                 active ? 0xff35465e : 0xff2364e2));
         install.setVisibility(hasVending() ? View.VISIBLE : View.GONE);
         install.setEnabled(active && !busy && hasSelection());
+        if (active && !wasActive && install.getVisibility() == View.GONE) {
+            showTakeoverNotice();
+        } else if (!active && takeoverNotice != null) {
+            takeoverNotice.dismiss();
+        }
+        wasActive = active;
+    }
+
+    private void showTakeoverNotice() {
+        TextView message = new TextView(this);
+        message.setText("需要手动打开出境易安装");
+        message.setTextSize(19);
+        message.setTextColor(0xff17263f);
+        message.setLineSpacing(dp(4), 1f);
+        message.setPadding(dp(24), dp(20), dp(24), dp(16));
+        takeoverNotice = new AlertDialog.Builder(this)
+                .setTitle("接管已开启")
+                .setView(message)
+                .setPositiveButton("知道了", null)
+                .setOnDismissListener(dialog -> takeoverNotice = null)
+                .show();
     }
 
     private void showSelected() {
