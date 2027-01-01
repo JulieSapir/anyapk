@@ -10,16 +10,25 @@ import android.widget.Toast;
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodChannel;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Scanner;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public final class MainActivity extends FlutterActivity {
     private static final String CHANNEL = "local.anyapk/apk";
     private static final String REPOSITORY_URL = "https://github.com/JulieSapir/anyapk";
+    private static final String LATEST_RELEASE = "https://api.github.com/repos/juliesapir/anyapk/releases/latest";
+    private static final String AUTO_CHECK_UPDATES = "autoCheckUpdates";
     private static final int REQUEST_APK = 1;
     private static final int REQUEST_VPN = 2;
 
@@ -41,11 +50,25 @@ public final class MainActivity extends FlutterActivity {
                     info.put("version", BuildConfig.APP_VERSION + " (" + BuildConfig.VERSION_CODE + ")");
                     info.put("buildTime", BuildConfig.BUILD_TIME);
                     info.put("repository", REPOSITORY_URL);
+                    try {
+                        info.put("icon", ApkInfo.iconPng(getDrawable(getApplicationInfo().icon)));
+                    } catch (IOException ignored) {}
                     result.success(info);
                     break;
+                case "setAutoCheckUpdates":
+                    getPreferences(MODE_PRIVATE).edit()
+                            .putBoolean(AUTO_CHECK_UPDATES, (boolean) call.arguments).apply();
+                    result.success(null);
+                    break;
+                case "checkUpdate":
+                    new Thread(() -> result.success(checkUpdate()), "anyapk-update").start();
+                    break;
+                case "openUpdate":
                 case "openRepository":
                     try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY_URL)));
+                        String url = call.method.equals("openUpdate") ? (String) call.arguments : REPOSITORY_URL;
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                .addCategory(Intent.CATEGORY_BROWSABLE));
                     } catch (ActivityNotFoundException e) {
                         Toast.makeText(this, "未找到可打开链接的应用", Toast.LENGTH_SHORT).show();
                     }
@@ -77,6 +100,49 @@ public final class MainActivity extends FlutterActivity {
                     result.notImplemented();
             }
         });
+    }
+
+    private boolean autoCheckUpdates() {
+        return getPreferences(MODE_PRIVATE).getBoolean(AUTO_CHECK_UPDATES, true);
+    }
+
+    private String checkUpdate() {
+        if (!autoCheckUpdates()) return null;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(LATEST_RELEASE).openConnection();
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(8000);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("User-Agent", "AnyAPK");
+            connection.setRequestProperty("Accept", "application/vnd.github+json");
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+            JSONObject asset;
+            try (Scanner body = new Scanner(connection.getInputStream(), "UTF-8").useDelimiter("\\A")) {
+                if (!body.hasNext()) return null;
+                asset = new JSONObject(body.next()).getJSONArray("assets").getJSONObject(0);
+            }
+            String digest = asset.optString("digest");
+            if (!digest.matches("(?i)sha256:[0-9a-f]{64}") || !autoCheckUpdates()) return null;
+
+            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+            try (FileInputStream apk = new FileInputStream(getApplicationInfo().sourceDir)) {
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = apk.read(buffer)) != -1) sha256.update(buffer, 0, count);
+            }
+            StringBuilder local = new StringBuilder("sha256:");
+            for (byte b : sha256.digest()) local.append(String.format("%02x", b & 0xff));
+            if (digest.equalsIgnoreCase(local.toString())) return null;
+
+            String url = asset.optString("browser_download_url");
+            return url.startsWith("https://") && Uri.parse(url).getHost() != null
+                    ? url : REPOSITORY_URL + "/releases";
+        } catch (IOException | JSONException | NoSuchAlgorithmException | SecurityException ignored) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private void pickApk(MethodChannel.Result result) {
@@ -265,6 +331,7 @@ public final class MainActivity extends FlutterActivity {
         result.put("active", TunnelService.active);
         result.put("stopping", TunnelService.stopping);
         result.put("vending", hasVending());
+        result.put(AUTO_CHECK_UPDATES, autoCheckUpdates());
         return result;
     }
 

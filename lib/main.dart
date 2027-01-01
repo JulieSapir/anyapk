@@ -42,6 +42,8 @@ class _HomeState extends State<_Home> {
   static const _channel = MethodChannel('local.anyapk/apk');
   final _messages = MiuixSnackbarHostState();
   Map<String, dynamic>? _apk;
+  String? _updateUrl;
+  bool _autoCheckUpdates = true;
   bool _settings = false;
   bool _busy = true;
   bool _active = false;
@@ -89,6 +91,7 @@ class _HomeState extends State<_Home> {
         _setApk(apk);
         if (state != null) _applyState(state, initial: true);
       });
+      if (_autoCheckUpdates) _checkUpdate();
     } on PlatformException catch (error) {
       if (mounted) _messages.showSnackbar(error.message ?? '操作失败，请重试');
     } finally {
@@ -101,8 +104,34 @@ class _HomeState extends State<_Home> {
     }
   }
 
+  Future<void> _checkUpdate() async {
+    try {
+      final url = await _channel.invokeMethod<String>('checkUpdate');
+      if (mounted && _autoCheckUpdates && url != null) {
+        setState(() => _updateUrl = url);
+      }
+    } on PlatformException {
+      return;
+    }
+  }
+
+  Future<void> _setAutoCheckUpdates(bool enabled) async {
+    setState(() {
+      _autoCheckUpdates = enabled;
+      if (!enabled) _updateUrl = null;
+    });
+    try {
+      await _channel.invokeMethod<void>('setAutoCheckUpdates', enabled);
+    } on PlatformException {
+      if (!mounted) return;
+      setState(() => _autoCheckUpdates = !enabled);
+      _messages.showSnackbar('保存设置失败，请重试');
+    }
+  }
+
   void _applyState(Map<String, dynamic> state, {bool initial = false}) {
     final wasActive = _active;
+    if (initial) _autoCheckUpdates = state['autoCheckUpdates'] != false;
     if (state['selected'] == false) _setApk(null);
     _active = state['active'] == true;
     _stopping = state['stopping'] == true;
@@ -204,6 +233,33 @@ class _HomeState extends State<_Home> {
                 ),
               ),
             ),
+            MiuixOverlayDialog(
+              show: _updateUrl != null && !_showNotice,
+              title: '发现更新',
+              summary: '有新版本可用，是否前往更新？',
+              onDismissRequest: () => setState(() => _updateUrl = null),
+              content: Row(
+                spacing: 12,
+                children: [
+                  Expanded(
+                    child: MiuixTextButton(
+                      '稍后',
+                      onPressed: () => setState(() => _updateUrl = null),
+                    ),
+                  ),
+                  Expanded(
+                    child: MiuixTextButton(
+                      '去更新',
+                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                      onPressed: () {
+                        _channel.invokeMethod<void>('openUpdate', _updateUrl);
+                        setState(() => _updateUrl = null);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
         bottomBar: Column(
@@ -301,6 +357,17 @@ class _HomeState extends State<_Home> {
   Widget _settingsCard() => MiuixCard(
     child: Column(
       children: [
+        MiuixSwitchPreference(
+          title: '自动检查更新',
+          startAction: const Icon(Icons.update_rounded),
+          value: _autoCheckUpdates,
+          enabled: _stateReady,
+          onChanged: _setAutoCheckUpdates,
+        ),
+        const Padding(
+          padding: EdgeInsets.only(left: 56, right: 20),
+          child: MiuixHorizontalDivider(),
+        ),
         MiuixArrowPreference(
           title: '关于',
           startAction: const Icon(Icons.info_outline_rounded),
