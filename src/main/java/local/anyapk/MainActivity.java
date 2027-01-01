@@ -129,8 +129,14 @@ public final class MainActivity extends Activity {
     }
 
     private void toggleVpn() {
+        if (TunnelService.stopping) return;
         if (TunnelService.active) {
-            stopService(new Intent(this, TunnelService.class));
+            try {
+                startService(new Intent(this, TunnelService.class)
+                        .setAction(TunnelService.ACTION_DISCONNECT));
+            } catch (RuntimeException e) {
+                toastLong("断开请求失败，请在系统 VPN 设置中断开");
+            }
             return;
         }
         if (importing) return;
@@ -138,19 +144,29 @@ public final class MainActivity extends Activity {
             toastShort("请先选择要安装的 APK");
             return;
         }
-        Intent consent = VpnService.prepare(this);
-        if (consent == null) connect();
-        else startActivityForResult(consent, REQUEST_VPN);
+        connect(false);
     }
 
-    private void connect() {
-        startForegroundService(new Intent(this, TunnelService.class));
+    private void connect(boolean authorized) {
+        if (TunnelService.active || TunnelService.stopping) return;
+        try {
+            if (TunnelService.hasVpn(this)) {
+                toastLong(TunnelService.VPN_CONFLICT);
+                return;
+            }
+            Intent consent = authorized ? null : VpnService.prepare(this);
+            if (consent != null) startActivityForResult(consent, REQUEST_VPN);
+            else startForegroundService(new Intent(this, TunnelService.class));
+        } catch (RuntimeException e) {
+            toastLong("无法启动 VPN，请检查系统 VPN 设置和授权");
+        }
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == REQUEST_VPN) {
-            if (result == RESULT_OK) connect();
+            if (result == RESULT_OK) connect(true);
+            else toastShort("未获得 VPN 授权");
             return;
         }
         if (request == REQUEST_APK && result == RESULT_OK && data != null
@@ -246,12 +262,12 @@ public final class MainActivity extends Activity {
 
     private void refresh() {
         boolean active = TunnelService.active;
-        boolean busy = importing;
+        boolean busy = importing || TunnelService.stopping;
         choose.setEnabled(!active && !busy);
         toggle.setEnabled(!busy);
-        state.setText(active ? "正在接管出境易" : "VPN 未开启");
+        state.setText(TunnelService.stopping ? "正在断开 VPN" : active ? "正在接管出境易" : "VPN 未开启");
         state.setTextColor(active ? 0xff1f7a4d : 0xff526482);
-        toggle.setText(active ? "断开" : "连接");
+        toggle.setText(TunnelService.stopping ? "正在断开" : active ? "断开" : "连接");
         toggle.setBackgroundTintList(ColorStateList.valueOf(
                 active ? 0xff35465e : 0xff2364e2));
         showSelected();

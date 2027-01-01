@@ -4,8 +4,14 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.VpnService;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.widget.Toast;
 import java.io.File;
@@ -15,20 +21,37 @@ import java.nio.file.Files;
 import hev.htproxy.TProxyService;
 
 public final class TunnelService extends VpnService {
+    static final String ACTION_DISCONNECT = "local.anyapk.DISCONNECT";
+    static final String VPN_CONFLICT = "已有 VPN 正在运行，请先手动断开";
     static boolean active;
+    static boolean stopping;
     static Runnable onChange;
+    private final Handler main = new Handler(Looper.getMainLooper());
     private ParcelFileDescriptor tun;
     private StoreProxy proxy;
     private boolean tproxyStarted;
 
+    static boolean hasVpn(Context context) {
+        ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        for (Network network : manager.getAllNetworks()) {
+            NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+        }
+        return false;
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int id) {
-        if (active) return START_NOT_STICKY;
-        NotificationManager notifications = getSystemService(NotificationManager.class);
-        notifications.createNotificationChannel(
-                new NotificationChannel("vpn", "VPN", NotificationManager.IMPORTANCE_LOW));
-        startForeground(1, notification("正在启动出境易"));
-        File config = new File(getFilesDir(), "tunnel.yml");
+        if (intent != null && ACTION_DISCONNECT.equals(intent.getAction())) {
+            disconnect();
+            return START_NOT_STICKY;
+        }
+        if (active || stopping) return START_NOT_STICKY;
         try {
+            NotificationManager notifications = getSystemService(NotificationManager.class);
+            notifications.createNotificationChannel(
+                    new NotificationChannel("vpn", "VPN", NotificationManager.IMPORTANCE_LOW));
+            startForeground(1, notification("正在启动出境易"));
+            File config = new File(getFilesDir(), "tunnel.yml");
             AssetStore.install(this);
             proxy = new StoreProxy(new File(getFilesDir(), "store"), getFilesDir());
             proxy.start();
@@ -38,6 +61,7 @@ public final class TunnelService extends VpnService {
                     + "mapdns:\n  address: 10.88.0.1\n  port: 53\n  network: 198.18.0.0\n"
                     + "  netmask: 255.254.0.0\n  cache-size: 8192\n";
             Files.write(config.toPath(), yaml.getBytes(StandardCharsets.UTF_8));
+            if (hasVpn(this)) throw new IOException(VPN_CONFLICT);
             tun = new Builder().setSession("AnyAPK").setMtu(1500)
                     .addAddress("10.88.0.2", 32).addRoute("0.0.0.0", 0)
                     .addAddress("fd88::2", 128).addRoute("::", 0)
@@ -54,24 +78,10 @@ public final class TunnelService extends VpnService {
             startForeground(1, notification("出境易本地模式"));
             notifyChange();
         } catch (Exception e) {
-            if (tproxyStarted) {
-                TProxyService.TProxyStopService();
-                tproxyStarted = false;
-            }
-            if (proxy != null) {
-                proxy.stop();
-                proxy = null;
-            }
-            if (tun != null) {
-                try { tun.close(); } catch (IOException ignored) {}
-                tun = null;
-            }
-            active = false;
+            disconnect();
             String message = e.getMessage();
             Toast.makeText(this, message == null ? "VPN 启动失败" : message,
                     Toast.LENGTH_LONG).show();
-            notifyChange();
-            stopSelf();
         }
         return START_NOT_STICKY;
     }
@@ -95,23 +105,43 @@ public final class TunnelService extends VpnService {
     }
 
     @Override public void onRevoke() {
-        stopSelf();
+        main.post(this::disconnect);
     }
 
     @Override public void onDestroy() {
-        if (tproxyStarted) TProxyService.TProxyStopService();
-        tproxyStarted = false;
-        if (tun != null) {
-            try { tun.close(); } catch (IOException ignored) {}
-            tun = null;
-        }
-        if (proxy != null) {
-            proxy.stop();
-            proxy = null;
-        }
-        active = false;
-        notifyChange();
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        if (tun != null || proxy != null) disconnect();
         super.onDestroy();
+    }
+
+    private void disconnect() {
+        if (stopping) return;
+        active = false;
+        if (tun == null && proxy == null) {
+            finishStop();
+            return;
+        }
+        stopping = true;
+        notifyChange();
+        new Thread(() -> {
+            try {
+                if (tproxyStarted) TProxyService.TProxyStopService();
+            } finally {
+                if (tun != null) {
+                    try { tun.close(); } catch (IOException ignored) {}
+                }
+                if (proxy != null) proxy.stop();
+                main.post(this::finishStop);
+            }
+        }, "anyapk-disconnect").start();
+    }
+
+    private void finishStop() {
+        tproxyStarted = false;
+        tun = null;
+        proxy = null;
+        stopping = false;
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+        notifyChange();
     }
 }
