@@ -10,13 +10,7 @@ import android.widget.Toast;
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodChannel;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Scanner;
@@ -33,12 +27,12 @@ public final class MainActivity extends FlutterActivity {
     private MethodChannel channel;
     private MethodChannel.Result picker;
     private MethodChannel.Result vpnConsent;
-    private File selectedApk;
     private boolean importing;
 
     @Override public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);
-        selectedApk = new File(getFilesDir(), "selected.apk");
+        Context app = getApplicationContext();
+        worker.execute(() -> SessionFiles.cleanAbandonedSessions(app));
         channel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), CHANNEL);
         channel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
@@ -65,7 +59,7 @@ public final class MainActivity extends FlutterActivity {
                     }
                     break;
                 case "selected":
-                    readSelected(result);
+                    result.success(toMap(TunnelService.selected));
                     break;
                 case "pick":
                     pickApk(result);
@@ -113,23 +107,6 @@ public final class MainActivity extends FlutterActivity {
         }
     }
 
-    private void readSelected(MethodChannel.Result result) {
-        worker.execute(() -> {
-            try {
-                File dir = getFilesDir();
-                AppMeta meta = AppMeta.load(dir);
-                if (meta == null || !selectedApk.isFile()) {
-                    runOnUiThread(() -> result.success(null));
-                    return;
-                }
-                Map<String, Object> apk = toMap(meta, readIcon(dir));
-                runOnUiThread(() -> result.success(apk));
-            } catch (RuntimeException e) {
-                runOnUiThread(() -> result.error("read", "无法读取已选安装包", null));
-            }
-        });
-    }
-
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == REQUEST_VPN) {
@@ -158,44 +135,31 @@ public final class MainActivity extends FlutterActivity {
         importing = true;
         final Context appContext = getApplicationContext();
         worker.execute(() -> {
-            Map<String, Object> response = null;
-            String error = null;
-            File tempApk = null;
-            File tempIcon = null;
-            File tempJson = null;
+            AppMeta selected;
             try {
-                File dir = appContext.getFilesDir();
-                tempApk = File.createTempFile("import-", ".apk", dir);
-                tempIcon = File.createTempFile("import-", ".png", dir);
-                tempJson = File.createTempFile("import-", ".json", dir);
-                copyUri(appContext, uri, tempApk);
-                AppMeta meta = ApkArchive.prepare(appContext, tempApk, tempIcon);
-                meta.write(tempJson);
-                Files.move(tempApk.toPath(), new File(dir, "selected.apk").toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
-                Files.move(tempIcon.toPath(), new File(dir, "selected.png").toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
-                Files.move(tempJson.toPath(), new File(dir, "selected.json").toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
-                tempApk = null;
-                tempIcon = null;
-                tempJson = null;
-                response = toMap(meta, readIcon(dir));
+                selected = ApkArchive.prepare(appContext, uri);
             } catch (Exception e) {
                 String message = e.getMessage();
-                error = "导入失败：" + (message == null || message.isEmpty()
-                        ? "无法读取安装包" : message);
-            } finally {
-                deleteQuietly(tempApk);
-                deleteQuietly(tempIcon);
-                deleteQuietly(tempJson);
+                runOnUiThread(() -> {
+                    importing = false;
+                    result.error("read", "导入失败：" + (message == null || message.isEmpty()
+                            ? "无法读取安装包" : message), null);
+                });
+                return;
             }
-            final Map<String, Object> finalResponse = response;
-            final String finalError = error;
             runOnUiThread(() -> {
                 importing = false;
-                if (finalError != null) result.error("read", finalError, null);
-                else result.success(finalResponse);
+                if (isFinishing() || isDestroyed()) {
+                    selected.close();
+                    return;
+                }
+                if (TunnelService.active || TunnelService.stopping) {
+                    selected.close();
+                    result.error("vpn", "无法在接管期间更换安装包", null);
+                    return;
+                }
+                TunnelService.select(selected);
+                result.success(toMap(selected));
                 notifyFlutter();
             });
         });
@@ -220,7 +184,7 @@ public final class MainActivity extends FlutterActivity {
             result.error("busy", "正在导入安装包", null);
             return;
         }
-        if (!hasSelection()) {
+        if (TunnelService.selected == null) {
             result.error("missing", "请先选择安装包", null);
             return;
         }
@@ -269,13 +233,9 @@ public final class MainActivity extends FlutterActivity {
     }
 
     private void startInstall(MethodChannel.Result result) {
-        if (!TunnelService.active || !hasSelection()) {
+        AppMeta meta = TunnelService.selected;
+        if (!TunnelService.active || meta == null) {
             result.error("state", "请先选择安装包并接管出境易", null);
-            return;
-        }
-        AppMeta meta = AppMeta.load(getFilesDir());
-        if (meta == null) {
-            result.error("missing", "请先选择安装包", null);
             return;
         }
         try {
@@ -290,10 +250,6 @@ public final class MainActivity extends FlutterActivity {
         }
     }
 
-    private boolean hasSelection() {
-        return selectedApk.isFile() && AppMeta.load(getFilesDir()) != null;
-    }
-
     private boolean hasVending() {
         try {
             getPackageManager().getPackageInfo("com.android.vending", 0);
@@ -305,13 +261,15 @@ public final class MainActivity extends FlutterActivity {
 
     private Map<String, Object> state() {
         Map<String, Object> result = new HashMap<>();
+        result.put("selected", TunnelService.selected != null);
         result.put("active", TunnelService.active);
         result.put("stopping", TunnelService.stopping);
         result.put("vending", hasVending());
         return result;
     }
 
-    private static Map<String, Object> toMap(AppMeta meta, byte[] icon) {
+    private static Map<String, Object> toMap(AppMeta meta) {
+        if (meta == null) return null;
         Map<String, Object> result = new HashMap<>();
         result.put("label", meta.label);
         result.put("packageName", meta.packageName);
@@ -322,50 +280,14 @@ public final class MainActivity extends FlutterActivity {
         result.put("signer", meta.signer);
         result.put("format", meta.format);
         result.put("apkCount", meta.apkCount);
-        if (icon != null) result.put("icon", icon);
+        result.put("icon", meta.icon);
         return result;
-    }
-
-    private static byte[] readIcon(File dir) {
-        File file = new File(dir, "selected.png");
-        if (!file.isFile()) return null;
-        try {
-            return Files.readAllBytes(file.toPath());
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
-    private static void copyUri(Context context, Uri uri, File dest) throws IOException {
-        InputStream source = context.getContentResolver().openInputStream(uri);
-        if (source == null) throw new IOException("无法读取文件");
-        try (InputStream input = source; OutputStream output = new FileOutputStream(dest)) {
-            byte[] buffer = new byte[64 * 1024];
-            int count;
-            while ((count = input.read(buffer)) >= 0) {
-                if (count > 0) output.write(buffer, 0, count);
-            }
-            output.flush();
-        }
-    }
-
-    private static void deleteQuietly(File file) {
-        if (file == null) return;
-        try {
-            if (file.exists()) file.delete();
-        } catch (SecurityException ignored) {
-        }
     }
 
     @Override protected void onStart() {
         super.onStart();
         TunnelService.onChange = this::notifyFlutter;
         notifyFlutter();
-    }
-
-    @Override protected void onStop() {
-        TunnelService.onChange = null;
-        super.onStop();
     }
 
     private void notifyFlutter() {
@@ -378,6 +300,9 @@ public final class MainActivity extends FlutterActivity {
 
     @Override protected void onDestroy() {
         TunnelService.onChange = null;
+        if (!isChangingConfigurations() && !TunnelService.active && !TunnelService.stopping) {
+            TunnelService.select(null);
+        }
         worker.shutdown();
         super.onDestroy();
     }

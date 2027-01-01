@@ -25,11 +25,18 @@ public final class TunnelService extends VpnService {
     static final String VPN_CONFLICT = "已有 VPN 正在运行，请先手动断开";
     static boolean active;
     static boolean stopping;
+    static AppMeta selected;
     static Runnable onChange;
     private final Handler main = new Handler(Looper.getMainLooper());
     private ParcelFileDescriptor tun;
     private StoreProxy proxy;
+    private SessionFiles session;
     private boolean tproxyStarted;
+
+    static void select(AppMeta next) {
+        if (selected != null) selected.close();
+        selected = next;
+    }
 
     static boolean hasVpn(Context context) {
         ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
@@ -51,15 +58,15 @@ public final class TunnelService extends VpnService {
             notifications.createNotificationChannel(
                     new NotificationChannel("vpn", "VPN", NotificationManager.IMPORTANCE_LOW));
             startForeground(1, notification("正在启动出境易"));
-            File config = new File(getFilesDir(), "tunnel.yml");
-            AssetStore.install(this);
-            proxy = new StoreProxy(new File(getFilesDir(), "store"), getFilesDir());
+            proxy = new StoreProxy(getAssets(), selected);
             proxy.start();
             String yaml = "tunnel:\n  mtu: 1500\n  ipv4: 10.88.0.2\n  ipv6: 'fd88::2'\n"
                     + "socks5:\n  address: '127.0.0.1'\n  port: " + proxy.getPort()
                     + "\n  udp: 'udp'\n"
                     + "mapdns:\n  address: 10.88.0.1\n  port: 53\n  network: 198.18.0.0\n"
                     + "  netmask: 255.254.0.0\n  cache-size: 8192\n";
+            session = new SessionFiles(this);
+            File config = new File(session.dir, "tunnel.yml");
             Files.write(config.toPath(), yaml.getBytes(StandardCharsets.UTF_8));
             if (hasVpn(this)) throw new IOException(VPN_CONFLICT);
             tun = new Builder().setSession("AnyAPK").setMtu(1500)
@@ -139,6 +146,9 @@ public final class TunnelService extends VpnService {
         tproxyStarted = false;
         tun = null;
         proxy = null;
+        if (session != null) session.close();
+        session = null;
+        select(null);
         stopping = false;
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();

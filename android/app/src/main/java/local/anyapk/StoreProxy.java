@@ -1,15 +1,14 @@
 package local.anyapk;
 
+import android.content.res.AssetManager;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.EOFException;
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -17,12 +16,11 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -56,10 +54,8 @@ final class StoreProxy {
     };
 
     private final AppMeta meta;
-    private final File apk;
-    private final byte[] icon;
+    private final AssetManager assets;
     private final SSLContext sslContext;
-    private final Map<String, byte[]> apiFiles = new HashMap<>();
     private final byte[] ownerAppList;
     private final byte[] appList;
     private final byte[] detail;
@@ -74,33 +70,17 @@ final class StoreProxy {
     private Thread acceptThread;
     private volatile boolean running;
 
-    StoreProxy(File storeDir, File dataDir) throws IOException {
-        this.meta = AppMeta.load(dataDir);
-        if (meta == null || meta.packageName.isEmpty()) {
-            throw new IOException("尚未选择安装包");
-        }
-        this.apk = new File(dataDir, "selected.apk");
-        if (!apk.isFile()) throw new IOException("尚未选择安装包");
-        if (meta.size > 0 && meta.size != apk.length()) {
+    StoreProxy(AssetManager assets, AppMeta meta) throws IOException {
+        this.assets = assets;
+        this.meta = meta;
+        if (meta == null) throw new IOException("尚未选择安装包");
+        if (meta.size != meta.payload.size()) {
             throw new IOException("安装包已变化，请重新选择");
         }
-        File iconFile = new File(dataDir, "selected.png");
-        this.icon = iconFile.isFile() ? Files.readAllBytes(iconFile.toPath()) : null;
-
-        this.sslContext = createSslContext(new File(storeDir, "store.p12"));
-        File apiDir = new File(storeDir, "api");
-        File[] files = apiDir.listFiles();
-        if (files != null) {
-            for (File file : files) {
-                if (file.isFile() && file.getName().endsWith(".json")) {
-                    apiFiles.put(file.getName(), Files.readAllBytes(file.toPath()));
-                }
-            }
-        }
-        File templates = new File(storeDir, "templates");
+        this.sslContext = createSslContext();
         try {
-            JSONObject ownerTemplate = readJson(new File(templates, "ownerAppList.json"));
-            JSONObject appTemplate = readJson(new File(templates, "appList.json"));
+            JSONObject ownerTemplate = readJson("templates/ownerAppList.json");
+            JSONObject appTemplate = readJson("templates/appList.json");
             JSONObject ownerEntry = findEntry(ownerTemplate.optJSONArray("data"),
                     "com.hketransport");
             if (ownerEntry == null) {
@@ -152,11 +132,7 @@ final class StoreProxy {
             detailOut.put("data", detailData);
             this.detail = detailOut.toString().getBytes(StandardCharsets.UTF_8);
 
-            byte[] rawWhite = apiFiles.get(
-                    "ooc_assistant_api_application_config_info_getMgWhiteList.json");
-            JSONObject whiteOut = rawWhite == null
-                    ? new JSONObject("{\"code\":0,\"msg\":\"\",\"data\":[]}")
-                    : new JSONObject(new String(rawWhite, StandardCharsets.UTF_8));
+            JSONObject whiteOut = readJson("api/ooc_assistant_api_application_config_info_getMgWhiteList.json");
             if (!meta.signer.isEmpty()) {
                 JSONArray entries = new JSONArray();
                 JSONObject self = new JSONObject();
@@ -182,10 +158,10 @@ final class StoreProxy {
         }
     }
 
-    private static SSLContext createSslContext(File p12) throws IOException {
+    private SSLContext createSslContext() throws IOException {
         try {
             KeyStore keys = KeyStore.getInstance("PKCS12");
-            try (InputStream in = new FileInputStream(p12)) {
+            try (InputStream in = assets.open("store/store.p12")) {
                 keys.load(in, P12_PASSWORD.toCharArray());
             }
             KeyManagerFactory kmf = KeyManagerFactory.getInstance(
@@ -199,14 +175,16 @@ final class StoreProxy {
         }
     }
 
-    private static JSONObject readJson(File file) throws IOException {
-        if (!file.isFile()) throw new IOException("缺少出境易数据: " + file.getName());
-        try {
-            return new JSONObject(new String(Files.readAllBytes(file.toPath()),
-                    StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            throw new IOException("出境易数据格式错误: " + file.getName(), e);
+    private byte[] readAsset(String path) throws IOException {
+        try (DataInputStream in = new DataInputStream(assets.open("store/" + path))) {
+            byte[] bytes = new byte[in.available()];
+            in.readFully(bytes);
+            return bytes;
         }
+    }
+
+    private JSONObject readJson(String path) throws IOException, JSONException {
+        return new JSONObject(new String(readAsset(path), StandardCharsets.UTF_8));
     }
 
     private static JSONObject findEntry(JSONArray array, String packageName) {
@@ -242,7 +220,7 @@ final class StoreProxy {
         item.put("iconDarkUrl", JSONObject.NULL);
         item.put("screenshotUrls", "");
         item.put("screenshotUrlList", new JSONArray());
-        item.put("apkFileSize", apk.length());
+        item.put("apkFileSize", meta.size);
         item.put("minSupportedAppVersion", 0);
         item.put("enabled", true);
         item.put("appSearchKey", meta.packageName + "," + meta.label);
@@ -579,22 +557,20 @@ final class StoreProxy {
     }
 
     private byte[] apiBody(String path) {
-        String name = fixtureName(path);
-        byte[] body = apiFiles.get(name);
-        return body == null ? UNKNOWN_API : body;
+        try {
+            return readAsset("api/" + fixtureName(path));
+        } catch (IOException e) {
+            return UNKNOWN_API;
+        }
     }
 
     private void serveIcon(OutputStream out, boolean head) throws IOException {
-        if (icon == null) {
-            sendStatus(out, 404, "Not Found", "not found", head);
-            return;
-        }
-        sendBytes(out, 200, "OK", "image/png", icon, head);
+        sendBytes(out, 200, "OK", "image/png", meta.icon, head);
     }
 
     private void serveApk(OutputStream out, Map<String, String> headers, boolean head)
             throws IOException {
-        long total = apk.length();
+        long total = meta.size;
         long start = 0;
         long end = total - 1;
         int status = 200;
@@ -656,16 +632,15 @@ final class StoreProxy {
         response.append("Connection: close\r\n\r\n");
         out.write(response.toString().getBytes(StandardCharsets.ISO_8859_1));
         if (!head && length > 0) {
-            try (RandomAccessFile file = new RandomAccessFile(apk, "r")) {
-                file.seek(start);
-                byte[] buffer = new byte[64 * 1024];
-                long remaining = length;
-                while (remaining > 0) {
-                    int count = file.read(buffer, 0, (int) Math.min(buffer.length, remaining));
-                    if (count < 0) break;
-                    out.write(buffer, 0, count);
-                    remaining -= count;
-                }
+            ByteBuffer buffer = ByteBuffer.allocate((int) Math.min(64 * 1024, length));
+            while (length > 0) {
+                buffer.clear();
+                buffer.limit((int) Math.min(buffer.capacity(), length));
+                int count = meta.payload.read(buffer, start);
+                if (count < 0) throw new EOFException("安装包已变化，请重新选择");
+                out.write(buffer.array(), 0, count);
+                start += count;
+                length -= count;
             }
         }
         out.flush();

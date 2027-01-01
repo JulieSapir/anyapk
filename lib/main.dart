@@ -60,8 +60,15 @@ class _HomeState extends State<_Home> {
   @override
   void dispose() {
     _channel.setMethodCallHandler(null);
+    _setApk(null);
     _messages.dispose();
     super.dispose();
+  }
+
+  void _setApk(Map<String, dynamic>? apk) {
+    final icon = _apk?['icon'];
+    if (icon is Uint8List) MemoryImage(icon).evict();
+    _apk = apk;
   }
 
   Future<dynamic> _onNativeCall(MethodCall call) async {
@@ -79,7 +86,7 @@ class _HomeState extends State<_Home> {
       final state = await _channel.invokeMapMethod<String, dynamic>('state');
       if (!mounted) return;
       setState(() {
-        _apk = apk;
+        _setApk(apk);
         if (state != null) _applyState(state, initial: true);
       });
     } on PlatformException catch (error) {
@@ -96,6 +103,7 @@ class _HomeState extends State<_Home> {
 
   void _applyState(Map<String, dynamic> state, {bool initial = false}) {
     final wasActive = _active;
+    if (state['selected'] == false) _setApk(null);
     _active = state['active'] == true;
     _stopping = state['stopping'] == true;
     _vending = state['vending'] == true;
@@ -113,7 +121,7 @@ class _HomeState extends State<_Home> {
     try {
       if (method == 'pick') {
         final apk = await _channel.invokeMapMethod<String, dynamic>('pick');
-        if (mounted && apk != null) _apk = apk;
+        if (mounted && apk != null) _setApk(apk);
       } else {
         await _channel.invokeMethod<void>(method);
       }

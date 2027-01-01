@@ -11,7 +11,6 @@ import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
 
@@ -21,12 +20,12 @@ final class ApkInfo {
     final long versionCode;
     final String versionName;
     final int apkCount;
+    final byte[] icon;
 
-    ApkInfo(Context context, File apk, File iconOut) throws IOException {
+    ApkInfo(Context context, File apk) throws IOException {
         PackageManager pm = context.getPackageManager();
-        int flags = PackageManager.GET_META_DATA | PackageManager.GET_ACTIVITIES;
-        if (Build.VERSION.SDK_INT >= 28) flags |= PackageManager.GET_SIGNING_CERTIFICATES;
-        else flags |= PackageManager.GET_SIGNATURES;
+        int flags = Build.VERSION.SDK_INT >= 28
+                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
         info = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
         if (info == null || info.applicationInfo == null || info.packageName == null
                 || info.packageName.trim().isEmpty()) {
@@ -53,14 +52,12 @@ final class ApkInfo {
         } catch (Exception e) {
             png = iconPng(context.getDrawable(R.drawable.anyapk));
         }
-        try (FileOutputStream out = new FileOutputStream(iconOut)) {
-            out.write(png);
-        }
+        icon = png;
     }
 
-    AppMeta describe(File payload, String format) {
+    AppMeta describe(File payload, String format) throws IOException {
         return new AppMeta(name, info.packageName, versionCode, versionName,
-                info.applicationInfo.minSdkVersion, payload.length(), signer(info), format, apkCount);
+                info.applicationInfo.minSdkVersion, payload, signer(info), format, apkCount, icon);
     }
 
     private static String signer(PackageInfo info) {

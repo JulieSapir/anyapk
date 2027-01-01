@@ -2,16 +2,17 @@ package local.anyapk;
 
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.res.AssetFileDescriptor;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashSet;
@@ -29,14 +30,18 @@ import org.json.JSONObject;
 final class ApkArchive {
     private ApkArchive() {}
 
-    static AppMeta prepare(Context context, File payload, File icon) throws IOException {
-        File parts = null;
-        try {
+    static AppMeta prepare(Context context, Uri uri) throws IOException {
+        try (SessionFiles files = new SessionFiles(context);
+                AssetFileDescriptor source = context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+            if (source == null) throw new IOException("无法读取文件");
+            File payload = openSource(source, files);
+            File parts = new File(files.dir, "splits");
             JSONObject manifest = null;
             List<String> paths;
-            try (ZipFile zip = new ZipFile(payload)) {
+            long total;
+            try (ZipFile zip = openZip(payload, files)) {
                 if (zip.getEntry("AndroidManifest.xml") != null) {
-                    return new ApkInfo(context, payload, icon).describe(payload, "APK");
+                    return inspect(context, payload, files).describe(payload, "APK");
                 }
                 ZipEntry toc = zip.getEntry("toc.pb");
                 ZipEntry json = zip.getEntry("manifest.json");
@@ -47,10 +52,11 @@ final class ApkArchive {
                     paths = apkPaths(zip, manifest);
                 }
                 if (paths.isEmpty()) throw new IOException("请选择 APK、XAPK 或 APKS 文件");
-                parts = Files.createTempDirectory(payload.getParentFile().toPath(), "splits-").toFile();
-                extract(zip, paths, parts);
+                Files.createDirectory(parts.toPath());
+                total = extract(zip, paths, parts, files);
             }
-            ApkInfo apk = new ApkInfo(context, parts, icon);
+            if (manifest == null) files.release(payload);
+            ApkInfo apk = inspect(context, parts, files);
             if (apk.apkCount != paths.size()) throw new IOException("分包数量不匹配");
             if (manifest != null) {
                 if (!apk.info.packageName.equals(manifest.optString("package_name", apk.info.packageName))) {
@@ -59,22 +65,74 @@ final class ApkArchive {
                 return apk.describe(payload, "XAPK");
             }
             if (apk.apkCount == 1) {
-                Files.move(new File(apk.info.applicationInfo.sourceDir).toPath(), payload.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
-            } else {
-                writeXapk(payload, apk, icon);
+                return apk.describe(new File(apk.info.applicationInfo.sourceDir), "APKS");
             }
-            return apk.describe(payload, "APKS");
+            File output = new File(files.dir, "output.xapk");
+            writeXapk(output, apk, files, total + apk.icon.length + 65536);
+            return apk.describe(output, "APKS");
         } catch (ZipException e) {
             throw new IOException("安装包损坏或格式不受支持", e);
         } catch (JSONException e) {
             throw new IOException("XAPK 清单无效", e);
-        } finally {
-            if (parts != null) {
-                File[] files = parts.listFiles();
-                if (files != null) for (File file : files) file.delete();
-                parts.delete();
+        }
+    }
+
+    private static ZipFile openZip(File file, SessionFiles files) throws IOException {
+        try {
+            return new ZipFile(file);
+        } catch (ZipException e) {
+            throw e;
+        } catch (IOException | SecurityException e) {
+            if (!files.makeRegular(file)) throw e;
+            return new ZipFile(file);
+        }
+    }
+
+    private static ApkInfo inspect(Context context, File file, SessionFiles files) throws IOException {
+        try {
+            return new ApkInfo(context, file);
+        } catch (IOException | SecurityException e) {
+            if (!files.makeRegular(file)) throw e;
+            return new ApkInfo(context, file);
+        }
+    }
+
+    private static File openSource(AssetFileDescriptor source, SessionFiles files) throws IOException {
+        ParcelFileDescriptor fd = source.getParcelFileDescriptor();
+        long size = source.getLength();
+        File original = new File(files.dir, "original.apk");
+        if (source.getStartOffset() == 0 && size > 0 && size == fd.getStatSize()
+                && SessionFiles.link(original, fd)) return original;
+
+        try (InputStream in = source.createInputStream()) {
+            byte[] buffer = new byte[64 * 1024];
+            File prefix = new File(files.dir, "prefix.apk");
+            int limit = 1024 * 1024;
+            try (OutputStream out = size <= 0 ? files.memory(prefix, limit) : null) {
+                if (out != null) {
+                    while (limit > 0) {
+                        int count = in.read(buffer, 0, Math.min(limit, buffer.length));
+                        if (count < 0) return prefix;
+                        out.write(buffer, 0, count);
+                        limit -= count;
+                    }
+                }
             }
+            File copy = new File(files.dir, "input.apk");
+            try (OutputStream out = files.output(copy, size)) {
+                if (limit == 0) {
+                    Files.copy(prefix.toPath(), out);
+                    files.release(prefix);
+                }
+                long written = 0;
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    written += count;
+                    if (size > 0 && written > size) throw new IOException("安装包大小异常");
+                    out.write(buffer, 0, count);
+                }
+            }
+            return copy;
         }
     }
 
@@ -118,8 +176,9 @@ final class ApkArchive {
         return !path.startsWith("/") && !path.contains("\\") && !("/" + path + "/").contains("/../");
     }
 
-    private static void extract(ZipFile zip, List<String> paths, File dir) throws IOException {
+    private static long extract(ZipFile zip, List<String> paths, File dir, SessionFiles files) throws IOException {
         long available = Math.min(dir.getUsableSpace(), 4L << 30);
+        long total = 0;
         Set<String> seen = new HashSet<>();
         byte[] buffer = new byte[64 * 1024];
         for (String path : paths) {
@@ -129,8 +188,10 @@ final class ApkArchive {
             long remaining = entry.getSize();
             if (remaining > available) throw new IOException("分包过大或存储空间不足");
             available -= remaining;
+            total += remaining;
+            File part = new File(dir, seen.size() + ".apk");
             try (InputStream in = zip.getInputStream(entry);
-                    OutputStream out = new FileOutputStream(new File(dir, seen.size() + ".apk"))) {
+                    OutputStream out = files.output(part, remaining)) {
                 int count;
                 while ((count = in.read(buffer)) != -1) {
                     remaining -= count;
@@ -140,9 +201,10 @@ final class ApkArchive {
                 if (remaining != 0) throw new IOException("分包不完整");
             }
         }
+        return total;
     }
 
-    private static void writeXapk(File payload, ApkInfo apk, File icon) throws IOException, JSONException {
+    private static void writeXapk(File payload, ApkInfo apk, SessionFiles files, long size) throws IOException, JSONException {
         ApplicationInfo app = apk.info.applicationInfo;
         JSONObject manifest = new JSONObject();
         manifest.put("xapk_version", 2);
@@ -156,7 +218,7 @@ final class ApkArchive {
         manifest.put("split_configs", new JSONArray(apk.info.splitNames));
         JSONArray splits = new JSONArray();
         long total = 0;
-        try (ZipOutputStream out = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(payload)))) {
+        try (ZipOutputStream out = new ZipOutputStream(new BufferedOutputStream(files.output(payload, size)))) {
             out.setLevel(0);
             for (int i = 0; i < apk.apkCount; i++) {
                 String id = i == 0 ? "base" : apk.info.splitNames[i - 1];
@@ -164,12 +226,14 @@ final class ApkArchive {
                 if (!safePath(file)) throw new IOException("分包名称无效");
                 splits.put(new JSONObject().put("id", id).put("file", file));
                 out.putNextEntry(new ZipEntry(file));
-                total += Files.copy(new File(i == 0 ? app.sourceDir : app.splitSourceDirs[i - 1]).toPath(), out);
+                File part = new File(i == 0 ? app.sourceDir : app.splitSourceDirs[i - 1]);
+                total += Files.copy(part.toPath(), out);
+                files.release(part);
             }
             manifest.put("split_apks", splits);
             manifest.put("total_size", total);
             out.putNextEntry(new ZipEntry("icon.png"));
-            Files.copy(icon.toPath(), out);
+            out.write(apk.icon);
             out.putNextEntry(new ZipEntry("manifest.json"));
             out.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
         }
