@@ -3,8 +3,36 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:get/get.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
-void main() => runApp(const AnyApk());
+Future<void> main() async {
+  const dsn = String.fromEnvironment('SENTRY_DSN');
+  if (dsn.isEmpty) {
+    runApp(const AnyApk());
+    return;
+  }
+
+  await SentryFlutter.init((options) {
+    const mappingUuid = String.fromEnvironment('SENTRY_PROGUARD_UUID');
+    if (mappingUuid.isNotEmpty) options.proguardUuid = mappingUuid;
+    options
+      ..dsn = dsn
+      ..environment = kReleaseMode ? 'production' : 'development'
+      ..tracesSampleRate = kReleaseMode ? 0.1 : 1.0
+      ..sendDefaultPii = false
+      ..replay.sessionSampleRate = 0
+      ..replay.onErrorSampleRate = 0
+      ..attachScreenshot = false
+      ..attachViewHierarchy = false
+      ..enableAutoSessionTracking = false
+      ..enableAutoNativeBreadcrumbs = false
+      ..enablePrintBreadcrumbs = false
+      ..recordHttpBreadcrumbs = false
+      ..reportPackages = false
+      ..maxCacheItems = 3
+      ..tracePropagationTargets.clear();
+  }, appRunner: () => runApp(const AnyApk()));
+}
 
 class AnyApk extends StatelessWidget {
   const AnyApk({super.key});
@@ -13,6 +41,17 @@ class AnyApk extends StatelessWidget {
   Widget build(BuildContext context) => GetMaterialApp(
     title: 'AnyAPK',
     debugShowCheckedModeBanner: false,
+    navigatorObservers: [
+      if (Sentry.isEnabled)
+        SentryNavigatorObserver(
+          routeNameExtractor: (settings) {
+            final name = settings?.name;
+            return name == null
+                ? null
+                : RouteSettings(name: Uri.decodeFull(name));
+          },
+        ),
+    ],
     darkTheme: ThemeData.dark(),
     initialBinding: BindingsBuilder.put(_HomeController.new),
     onDispose: Get.delete<_HomeController>,
@@ -89,6 +128,7 @@ class _HomeController extends GetxController {
       if (state != null) _applyState(state, initial: true);
       if (autoCheckUpdates.value) _checkUpdate();
     } on PlatformException catch (error) {
+      Sentry.logger.warn('Failed to load app state');
       if (!isClosed) messages.showSnackbar(error.message ?? '操作失败，请重试');
     } finally {
       if (!isClosed) {
@@ -116,6 +156,7 @@ class _HomeController extends GetxController {
     try {
       await _channel.invokeMethod<void>('setAutoCheckUpdates', enabled);
     } on PlatformException {
+      Sentry.logger.warn('Failed to save the update preference');
       if (isClosed) return;
       autoCheckUpdates.value = !enabled;
       messages.showSnackbar('保存设置失败，请重试');
@@ -175,6 +216,7 @@ class _HomeController extends GetxController {
         if (replacement.value == null) _setApk(apk);
       }
     } on PlatformException catch (error) {
+      if (error.code == 'read') Sentry.logger.warn('Package import failed');
       if (!isClosed) messages.showSnackbar(error.message ?? '操作失败，请重试');
     } finally {
       if (!isClosed) {
@@ -260,8 +302,11 @@ class _Home extends GetView<_HomeController> {
     });
     return MiuixSurface(
       child: MiuixPopupScope(
-        child: MiuixPopupHost(
-          child: Stack(children: [tabs, ..._dialogs(context)]),
+        child: Stack(
+          children: [
+            ..._dialogs(context),
+            MiuixPopupHost(child: tabs),
+          ],
         ),
       ),
     );
@@ -624,6 +669,7 @@ class _Home extends GetView<_HomeController> {
     const direct = {
       'flutter_miuix': 'Apache-2.0',
       'get': 'MIT',
+      'sentry_flutter': 'MIT',
       'hev-socks5-tunnel': 'MIT',
     };
     _openPage(

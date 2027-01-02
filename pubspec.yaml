@@ -1,6 +1,6 @@
 name: anyapk
 publish_to: none
-version: 2.3.1+release
+version: 2.3.2+release
 
 environment:
   sdk: ^3.12.2
@@ -10,6 +10,7 @@ dependencies:
     sdk: flutter
   flutter_miuix: ^1.4.0
   get: ^4.7.3
+  sentry_flutter: ^10.10.0
 
 dev_dependencies:
   flutter_test:

@@ -92,9 +92,27 @@ if [[ ! -f .local/release.p12 ]]; then
         -keystore .local/release.p12 -storetype PKCS12 -storepass:file .local/sign.pass
 fi
 
-random_package="com.r$(openssl rand -hex 5).a$(openssl rand -hex 5)"
-echo "Random package: $random_package"
+if [[ ! -v SENTRY_DSN && -f .local/sentry.env ]]; then
+    SENTRY_DSN=$(sed -n 's/^SENTRY_DSN=//p' .local/sentry.env)
+fi
+sentry_args=()
+if [[ -n ${SENTRY_DSN:-} ]]; then
+    sentry_cli=$(command -v sentry || echo "$HOME/.local/bin/sentry")
+    if [[ ! -x $sentry_cli ]]; then
+        echo 'Sentry CLI is required to upload the release mapping' >&2
+        exit 1
+    fi
+    mapping_uuid=$(uuidgen)
+    sentry_args+=(--dart-define="SENTRY_DSN=$SENTRY_DSN"
+        --dart-define="SENTRY_PROGUARD_UUID=$mapping_uuid")
+fi
 flutter build apk --release --target-platform android-arm64 \
-    --android-project-arg="anyapkApplicationId=$random_package"
+    "${sentry_args[@]}" \
+    --dart-define="SENTRY_RELEASE=anyapk@$(awk '/^version:/ {print $2}' pubspec.yaml)" \
+    --android-project-arg=anyapkApplicationId=local.anyapk
+if [[ -n ${SENTRY_DSN:-} ]]; then
+    "$sentry_cli" debug-file proguard upload "${SENTRY_ORG:-julie-sapir}/${SENTRY_PROJECT:-anyapk}" \
+        build/app/outputs/mapping/release/mapping.txt --uuid "$mapping_uuid" --require-one
+fi
 cp build/app/outputs/flutter-apk/app-release.apk AnyAPK-release.apk
 du -h AnyAPK-release.apk
