@@ -5,18 +5,33 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:get/get.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
-Future<void> main() async {
-  const dsn = String.fromEnvironment('SENTRY_DSN');
-  if (dsn.isEmpty) {
-    runApp(const AnyApk());
-    return;
-  }
+const _channel = MethodChannel('local.anyapk/apk');
+const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
+final _sentryEnabled = true.obs;
 
+Future<void> main() async {
+  if (_sentryDsn.isEmpty) {
+    WidgetsFlutterBinding.ensureInitialized();
+  } else {
+    SentryWidgetsFlutterBinding.ensureInitialized();
+  }
+  try {
+    _sentryEnabled.value =
+        await _channel.invokeMethod<bool>('sentryEnabled') == true;
+  } on PlatformException {
+    _sentryEnabled.value = false;
+  }
+  if (_sentryEnabled.value) await _initSentry();
+  runApp(const AnyApk());
+}
+
+Future<void> _initSentry() async {
+  if (_sentryDsn.isEmpty) return;
   await SentryFlutter.init((options) {
     const mappingUuid = String.fromEnvironment('SENTRY_PROGUARD_UUID');
     if (mappingUuid.isNotEmpty) options.proguardUuid = mappingUuid;
     options
-      ..dsn = dsn
+      ..dsn = _sentryDsn
       ..environment = kReleaseMode ? 'production' : 'development'
       ..tracesSampleRate = kReleaseMode ? 0.1 : 1.0
       ..sendDefaultPii = false
@@ -31,18 +46,22 @@ Future<void> main() async {
       ..reportPackages = false
       ..maxCacheItems = 3
       ..tracePropagationTargets.clear();
-  }, appRunner: () => runApp(const AnyApk()));
+  });
 }
 
 class AnyApk extends StatelessWidget {
   const AnyApk({super.key});
 
   @override
-  Widget build(BuildContext context) => GetMaterialApp(
+  Widget build(BuildContext context) => _sentryDsn.isEmpty
+      ? _app(false)
+      : Obx(() => _app(_sentryEnabled.value && Sentry.isEnabled));
+
+  Widget _app(bool observeNavigation) => GetMaterialApp(
     title: 'AnyAPK',
     debugShowCheckedModeBanner: false,
     navigatorObservers: [
-      if (Sentry.isEnabled)
+      if (observeNavigation)
         SentryNavigatorObserver(
           routeNameExtractor: (settings) {
             final name = settings?.name;
@@ -74,13 +93,13 @@ class AnyApk extends StatelessWidget {
 }
 
 class _HomeController extends GetxController {
-  static const _channel = MethodChannel('local.anyapk/apk');
   late final appInfo = _channel.invokeMapMethod<String, dynamic>('appInfo');
   final messages = MiuixSnackbarHostState();
   final selected = Rxn<Map<String, dynamic>>();
   final replacement = RxnString();
   final updateUrl = RxnString();
   final autoCheckUpdates = true.obs;
+  final changingSentry = false.obs;
   final settings = false.obs;
   final busy = true.obs;
   final active = false.obs;
@@ -160,6 +179,24 @@ class _HomeController extends GetxController {
       if (isClosed) return;
       autoCheckUpdates.value = !enabled;
       messages.showSnackbar('保存设置失败，请重试');
+    }
+  }
+
+  Future<void> setSentryEnabled(bool enabled) async {
+    if (changingSentry.value || enabled == _sentryEnabled.value) return;
+    changingSentry.value = true;
+    try {
+      await _channel.invokeMethod<void>('setSentryEnabled', enabled);
+      if (enabled) {
+        await _initSentry();
+      } else {
+        await Sentry.close();
+      }
+      _sentryEnabled.value = enabled;
+    } on PlatformException {
+      if (!isClosed) messages.showSnackbar('保存设置失败，请重试');
+    } finally {
+      changingSentry.value = false;
     }
   }
 
@@ -569,6 +606,20 @@ class _Home extends GetView<_HomeController> {
             value: controller.autoCheckUpdates.value,
             enabled: controller.stateReady.value,
             onChanged: controller.setAutoCheckUpdates,
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.only(left: 56, right: 20),
+          child: MiuixHorizontalDivider(),
+        ),
+        Obx(
+          () => MiuixSwitchPreference(
+            title: 'Sentry',
+            summary: '上报错误数据',
+            startAction: const Icon(Icons.bug_report_outlined),
+            value: _sentryEnabled.value,
+            enabled: !controller.changingSentry.value,
+            onChanged: controller.setSentryEnabled,
           ),
         ),
         const Padding(

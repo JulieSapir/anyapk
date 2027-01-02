@@ -34,6 +34,7 @@ public final class MainActivity extends FlutterActivity {
     private static final String REPOSITORY_URL = "https://github.com/JulieSapir/anyapk";
     private static final String LATEST_RELEASE = "https://api.github.com/repos/juliesapir/anyapk/releases/latest";
     private static final String AUTO_CHECK_UPDATES = "autoCheckUpdates";
+    private static final String SENTRY_ENABLED = "sentryEnabled";
     private static final int REQUEST_APK = 1;
     private static final int REQUEST_VPN = 2;
 
@@ -117,6 +118,14 @@ public final class MainActivity extends FlutterActivity {
                 case "setAutoCheckUpdates":
                     getPreferences(MODE_PRIVATE).edit()
                             .putBoolean(AUTO_CHECK_UPDATES, (boolean) call.arguments).apply();
+                    result.success(null);
+                    break;
+                case SENTRY_ENABLED:
+                    result.success(getPreferences(MODE_PRIVATE).getBoolean(SENTRY_ENABLED, true));
+                    break;
+                case "setSentryEnabled":
+                    getPreferences(MODE_PRIVATE).edit()
+                            .putBoolean(SENTRY_ENABLED, (boolean) call.arguments).apply();
                     result.success(null);
                     break;
                 case "checkUpdate":
